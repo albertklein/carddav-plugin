@@ -1,8 +1,72 @@
 # CardDAV Contacts (`carddav-contacts`)
 
-Agent Plugin (MCP server + skill) for contacts on any CardDAV server: Nextcloud, iCloud, Fastmail, Radicale, Baikal, SOGo, and others. Basic auth (username + password or app password).
+A Cursor / Agent Plugin with an MCP server and skill for contacts on any CardDAV server. It can list address books, search contacts, and create, update, or delete them. Authentication is HTTP Basic (username plus password or, preferably, an app password).
 
-## Tools
+Requires [Node.js](https://nodejs.org/) 18 or newer (uses global `fetch`). There are no runtime npm dependencies.
+
+Repository: https://github.com/albertklein/carddav-plugin
+
+## Install
+
+### Cursor plugin
+
+Clone this repository (or use it as a plugin repo in Cursor):
+
+```sh
+git clone https://github.com/albertklein/carddav-plugin.git
+```
+
+For a local Cursor install, copy or symlink the folder to `~/.cursor/plugins/local/carddav-contacts`, then restart Cursor. Set the three variables under **Plugins → Configure** (or at install time). Never put those values in the repo or in chat.
+
+You can also point Cursor at this GitHub repository from a team marketplace (Teams or Enterprise): [Dashboard → Plugins & MCPs](https://cursor.com/dashboard/plugins).
+
+The plugin manifest is `.cursor-plugin/plugin.json`. Cursor expands `${CURSOR_PLUGIN_ROOT}` in `mcp.json` to the plugin install path. It does not expand the Agent Plugins `${PLUGIN_ROOT}` placeholder. See the [Plugins reference](https://cursor.com/docs/reference/plugins).
+
+### Plain `mcp.json`
+
+If you install this as a Cursor plugin, the repo already ships this `mcp.json` (use it as-is):
+
+```json
+{
+  "mcpServers": {
+    "carddav": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["server/index.mjs"],
+      "cwd": "${CURSOR_PLUGIN_ROOT}",
+      "env": {
+        "CARDDAV_URL": "${CARDDAV_URL}",
+        "CARDDAV_USERNAME": "${CARDDAV_USERNAME}",
+        "CARDDAV_PASSWORD": "${CARDDAV_PASSWORD}"
+      }
+    }
+  }
+}
+```
+
+For a manual user-level MCP config (`~/.cursor/mcp.json`) that is not loaded as a plugin, replace `${CURSOR_PLUGIN_ROOT}` with the absolute path to your local clone, and set the three `CARDDAV_*` values in that server's `env` (or in the environment of the process that starts Cursor). Do not commit real credentials.
+
+## Variables
+
+| Variable | Example | Notes |
+| --- | --- | --- |
+| `CARDDAV_URL` | `https://contacts.example.com/` | Base URL of the CardDAV server or an address book |
+| `CARDDAV_USERNAME` | your account name or email | |
+| `CARDDAV_PASSWORD` | an app-specific password | Secret. Prefer an app password you can revoke. |
+
+The server discovers address books from the URL: it tries the URL, then `/.well-known/carddav`, then follows `current-user-principal` → `addressbook-home-set`. A URL that already points at an address book works too.
+
+### App passwords
+
+Use a dedicated app password (or equivalent) instead of your main account password. You can revoke it without changing the account password. Typical places to create one (UIs change, so check the provider's current help):
+
+- **iCloud**: generate an app-specific password at [account.apple.com](https://account.apple.com); do not use your Apple ID password. URL `https://contacts.icloud.com/`. Username is your Apple ID email.
+- **Fastmail**: create an app password with Contacts access. URL `https://carddav.fastmail.com/`.
+- **Nextcloud**: Settings → Security → app password. URL `https://<host>/remote.php/dav/`. Username is your Nextcloud login.
+
+## Usage
+
+Once the MCP server is running, the agent can use these tools:
 
 | Tool | What it does |
 | --- | --- |
@@ -28,55 +92,28 @@ type Contact = {
 };
 ```
 
-## Setup
+Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (addresses, notes, photos, and other vCard properties) are kept as they are.
 
-Set three plugin variables (in Cursor: **Plugins → Configure**, or at install time). Never commit their values.
+Search downloads the address book and filters it locally, so it may be slow on very large address books.
 
-| Variable | Example |
-| --- | --- |
-| `CARDDAV_URL` | `https://contacts.example.com/` |
-| `CARDDAV_USERNAME` | your account name or email |
-| `CARDDAV_PASSWORD` | password or app-specific password (secret) |
+## Tested servers
 
-The server discovers address books from the URL: it tries the URL, then `/.well-known/carddav`, then follows `current-user-principal` → `addressbook-home-set`. A URL that already points at an address book works too.
-
-Provider notes (general guidance; providers change their UIs, so check their current help pages):
-
-- **iCloud**: URL `https://contacts.icloud.com/`. Username is your Apple ID email. Use an app-specific password generated at account.apple.com, not your Apple ID password.
-- **Fastmail**: URL `https://carddav.fastmail.com/`. Use an app password with Contacts access.
-- **Nextcloud**: URL `https://<host>/remote.php/dav/`. Username is your Nextcloud login. Use an app password from Settings → Security.
-
-### About `variables` and `${CURSOR_PLUGIN_ROOT}`
-
-Cursor reads configuration variables from `.cursor-plugin/plugin.json` (the Cursor Plugin format), not from the Agent Plugins root `plugin.json`. The three `CARDDAV_*` names are declared there as a JSON Schema and substituted into `${CARDDAV_URL}`, `${CARDDAV_USERNAME}` and `${CARDDAV_PASSWORD}` in `mcp.json`. Values are set in the dashboard under **Plugins → Configure**; they are never stored in the repo.
-
-Cursor does not expand the Agent Plugins `${PLUGIN_ROOT}` / `${PLUGIN_DATA}` placeholders. `mcp.json` therefore uses `${CURSOR_PLUGIN_ROOT}` for the plugin install path (`cwd`). See the [Plugins reference](https://cursor.com/docs/reference/plugins).
-
-If you run the MCP server outside Cursor, set `CARDDAV_URL`, `CARDDAV_USERNAME` and `CARDDAV_PASSWORD` in the process environment and run it with the working directory set to this repository root.
-
-### Private team marketplace
-
-This repo is ready to be added to a Cursor **team marketplace** (Teams or Enterprise plan). Do not submit it to the public Cursor Marketplace. A team admin imports it from [Dashboard → Plugins & MCPs](https://cursor.com/dashboard/plugins); see that dashboard page for the exact click path. The Cursor GitHub App needs access to this private repository for import refresh / auto-refresh.
+- **Radicale**: full create, read, update, and delete are covered by the local end-to-end suite (`test/e2e.mjs`).
+- Other CardDAV servers (Nextcloud, iCloud, Fastmail, Baikal, SOGo, and similar) follow the same protocol. The provider URLs above are general guidance only; this plugin has not been verified against those hosted services in this repository.
 
 ## Layout
 
 ```
 .cursor-plugin/plugin.json   Cursor Plugin manifest (name, variables schema)
-.cursor-plugin/marketplace.json  Team marketplace catalog (single plugin at repo root)
-plugin.json                  Agent Plugins manifest (portable; no Cursor variables)
+.cursor-plugin/marketplace.json  Optional team marketplace catalog (plugin at repo root)
+plugin.json                  Agent Plugins manifest
 mcp.json                     stdio MCP server: node server/index.mjs  (cwd: ${CURSOR_PLUGIN_ROOT})
-server/index.mjs             JSON-RPC 2.0 over stdio, config boundary
-server/tools.mjs             tool schemas, argument validation, handlers
-server/dav.mjs               CardDAV transport, discovery, XML multistatus parsing, HTTP error mapping
-server/vcard.mjs             minimal vCard 3.0/4.0 parser/serializer
-server/contact.mjs           vCard <-> Contact mapping, patching, search matcher
+server/                      MCP server source
 skills/carddav-contacts/     skill: which tool to use, safety rules
 test/e2e.mjs                 end-to-end test against a local Radicale
 test/e2e-remote.mjs          same CRUD steps against a real server (env credentials)
 test/unit.mjs                unit tests for vCard/Contact functions
 ```
-
-No runtime dependencies; needs Node.js 18+ (global `fetch`).
 
 ## Test
 
@@ -86,3 +123,7 @@ node test/unit.mjs
 node test/e2e.mjs          # starts a throwaway Radicale with a random test password
 CARDDAV_URL=... CARDDAV_USERNAME=... CARDDAV_PASSWORD=... node test/e2e-remote.mjs
 ```
+
+## License
+
+MIT, copyright Albert Klein. See [LICENSE](LICENSE).

@@ -36,5 +36,8 @@
       "CARDDAV_USERNAME",
       "CARDDAV_PASSWORD"
     ]
-  }
+  },
+  "homepage": "https://github.com/albertklein/carddav-plugin",
+  "repository": "https://github.com/albertklein/carddav-plugin",
+  "license": "MIT"
 }

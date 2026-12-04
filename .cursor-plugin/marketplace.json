@@ -5,14 +5,17 @@
     "name": "Albert Klein"
   },
   "metadata": {
-    "description": "Private team marketplace entry for the CardDAV Contacts plugin.",
+    "description": "CardDAV Contacts plugin for Cursor (list, search, create, update, and delete contacts).",
     "version": "0.1.0"
   },
   "plugins": [
     {
       "name": "carddav-contacts",
       "source": ".",
-      "description": "List, search, create, update and delete contacts on any CardDAV server."
+      "description": "List, search, create, update and delete contacts on any CardDAV server.",
+      "homepage": "https://github.com/albertklein/carddav-plugin",
+      "repository": "https://github.com/albertklein/carddav-plugin"
     }
-  ]
+  ],
+  "homepage": "https://github.com/albertklein/carddav-plugin"
 }
