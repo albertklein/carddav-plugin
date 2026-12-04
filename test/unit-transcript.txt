@@ -1,0 +1,11 @@
+PASS  unfolds folded lines (CRLF + space/tab)
+PASS  parses TYPE params, quoted params and v2.1 bare types
+PASS  maps vCard to Contact shape with typed emails/phones
+PASS  falls back to N when FN is missing; vCard 4 tel: URI
+PASS  buildVCard escapes commas/semicolons and round-trips
+PASS  patchVCard changes only requested fields, keeps ADR/NOTE/X-*/PHOTO and email params
+PASS  patchVCard org null removes ORG; empty arrays remove emails
+PASS  serialize folds long lines at 75 octets without splitting UTF-8
+PASS  search matches name/org/email case-insensitively and phone by digits
+
+9/9 passed

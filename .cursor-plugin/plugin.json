@@ -1,0 +1,40 @@
+{
+  "name": "carddav-contacts",
+  "displayName": "CardDAV Contacts",
+  "version": "0.1.0",
+  "description": "List, search, create, update and delete contacts on any CardDAV server (Nextcloud, iCloud, Fastmail, Radicale, Baikal, SOGo...).",
+  "author": {
+    "name": "Albert Klein"
+  },
+  "keywords": [
+    "carddav",
+    "contacts",
+    "addressbook",
+    "vcard",
+    "mcp"
+  ],
+  "variables": {
+    "type": "object",
+    "properties": {
+      "CARDDAV_URL": {
+        "type": "string",
+        "title": "CardDAV URL",
+        "description": "CardDAV base URL, e.g. https://contacts.example.com/. Discovery via /.well-known/carddav, current-user-principal and addressbook-home-set is attempted automatically."
+      },
+      "CARDDAV_USERNAME": {
+        "type": "string",
+        "title": "CardDAV username"
+      },
+      "CARDDAV_PASSWORD": {
+        "type": "string",
+        "title": "CardDAV password",
+        "description": "Password or app-specific password (iCloud, Fastmail, Nextcloud)."
+      }
+    },
+    "required": [
+      "CARDDAV_URL",
+      "CARDDAV_USERNAME",
+      "CARDDAV_PASSWORD"
+    ]
+  }
+}

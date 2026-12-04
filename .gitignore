@@ -1,0 +1,6 @@
+.venv-radicale/
+node_modules/
+test/e2e-remote-transcript.txt
+.env
+.env.*
+*.pem

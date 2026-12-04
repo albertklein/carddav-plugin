@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Unit tests for the pure vCard/Contact functions (no network).
+import assert from "node:assert/strict";
+import { parseVCard, serializeVCard } from "../server/vcard.mjs";
+import { toContact, buildVCard, patchVCard, matches } from "../server/contact.mjs";
+
+let n = 0;
+const t = (name, fn) => { fn(); n++; console.log(`PASS  ${name}`); };
+
+t("unfolds folded lines (CRLF + space/tab)", () => {
+  const c = parseVCard("BEGIN:VCARD\r\nVERSION:3.0\r\nNOTE:abc\r\n def\r\n\tghi\r\nEND:VCARD\r\n");
+  assert.equal(c.lines.find((l) => l.name === "NOTE").value, "abcdefghi");
+});
+
+t("parses TYPE params, quoted params and v2.1 bare types", () => {
+  const c = parseVCard('BEGIN:VCARD\nVERSION:3.0\nEMAIL;TYPE=WORK,INTERNET:"a@b.c"\nTEL;HOME:+1\nitem1.TEL;TYPE="cell","voice":+2\nEND:VCARD');
+  const tel = c.lines.filter((l) => l.name === "TEL");
+  assert.deepEqual(tel[0].params, [["TYPE", ["HOME"]]]);
+  assert.equal(tel[1].group, "item1");
+  assert.deepEqual(tel[1].params, [["TYPE", ["cell", "voice"]]]);
+});
+
+t("maps vCard to Contact shape with typed emails/phones", () => {
+  const v = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u1\r\nFN:Jane Doe\r\nEMAIL;TYPE=HOME:j@example.com\r\nTEL;TYPE=CELL:+49 1\r\nORG:ACME;Sales\r\nEND:VCARD\r\n";
+  assert.deepEqual(toContact({ href: "/x/u1.vcf", etag: '"e"', vcard: v }), {
+    uid: "u1", fullName: "Jane Doe", emails: [{ value: "j@example.com", type: "home" }], phones: [{ value: "+49 1", type: "cell" }],
+    org: "ACME, Sales", etag: '"e"', href: "/x/u1.vcf",
+  });
+});
+
+t("falls back to N when FN is missing; vCard 4 tel: URI", () => {
+  const c = toContact({ href: "/x", vcard: "BEGIN:VCARD\nVERSION:4.0\nN:Hopper;Grace;;;\nTEL;VALUE=uri:tel:+1-555\nEND:VCARD" });
+  assert.equal(c.fullName, "Grace Hopper");
+  assert.equal(c.phones[0].value, "+1-555");
+});
+
+t("buildVCard escapes commas/semicolons and round-trips", () => {
+  const { text } = buildVCard({ fullName: "Bob", org: "Acme, Inc.; R&D" }, "u2");
+  const c = toContact({ href: "/x", vcard: text });
+  assert.equal(c.org, "Acme, Inc.; R&D");
+  assert.match(text, /N:.*;Bob;;;/);
+});
+
+t("patchVCard changes only requested fields, keeps ADR/NOTE/X-*/PHOTO and email params", () => {
+  const v = ["BEGIN:VCARD", "VERSION:3.0", "UID:u3", "FN:Ann", "N:M;Ann;;;", "EMAIL;TYPE=WORK;PREF=1:ann@example.com", "TEL;TYPE=CELL:+1",
+    "ADR;TYPE=HOME:;;Main 1;Town;;12345;X", "NOTE:hello", "X-ABLABEL:custom", "PHOTO;ENCODING=b:AAAA", "END:VCARD", ""].join("\r\n");
+  const out = patchVCard(v, { phones: [{ value: "+2", type: "work" }], emails: [{ value: "ann@example.com" }] });
+  for (const keep of ["ADR;TYPE=HOME:;;Main 1;Town;;12345;X", "NOTE:hello", "X-ABLABEL:custom", "PHOTO;ENCODING=b:AAAA", "EMAIL;TYPE=WORK;PREF=1:ann@example.com", "N:M;Ann;;;"]) assert.ok(out.includes(keep), keep);
+  assert.ok(out.includes("TEL;TYPE=WORK:+2") && !out.includes("TEL;TYPE=CELL:+1"));
+  assert.ok(out.endsWith("END:VCARD\r\n"));
+});
+
+t("patchVCard org null removes ORG; empty arrays remove emails", () => {
+  const out = patchVCard("BEGIN:VCARD\nVERSION:3.0\nFN:A\nORG:X\nEMAIL:a@b\nEND:VCARD", { org: null, emails: [] });
+  assert.ok(!out.includes("ORG:") && !out.includes("EMAIL:"));
+});
+
+t("serialize folds long lines at 75 octets without splitting UTF-8", () => {
+  const long = "NOTE:" + "ü".repeat(80);
+  const out = serializeVCard(parseVCard(`BEGIN:VCARD\r\n${long}\r\nEND:VCARD\r\n`));
+  for (const l of out.split("\r\n")) assert.ok(Buffer.byteLength(l) <= 75);
+  assert.equal(parseVCard(out).lines[0].value, "ü".repeat(80));
+});
+
+t("search matches name/org/email case-insensitively and phone by digits", () => {
+  const c = { fullName: "Zoë Müller", org: "Acme", emails: [{ value: "Z@Example.com" }], phones: [{ value: "+49 (170) 123-45" }] };
+  assert.ok(matches(c, "zoë") && matches(c, "acme") && matches(c, "z@example") && matches(c, "170123") && matches(c, ""));
+  assert.ok(!matches(c, "bob") && !matches(c, "12"));
+});
+
+console.log(`\n${n}/${n} passed`);

@@ -1,0 +1,29 @@
+Radicale /workspace/carddav-plugin/.venv-radicale/bin/radicale on http://127.0.0.1:34093 (user tester, 2 address books, 1 seeded contact)
+
+PASS  initialize  -- protocol 2025-06-18
+PASS  tools/list  -- carddav_list_address_books, carddav_list_contacts, carddav_get_contact, carddav_create_contact, carddav_update_contact, carddav_delete_contact
+PASS  list address books (principal -> home set -> books)  -- http://127.0.0.1:34093/tester/work/, http://127.0.0.1:34093/tester/contacts/
+PASS  discovery via /.well-known/carddav
+PASS  discovery when URL points directly at an address book
+      created: {"uid":"1f07b6aa-e11d-46b0-b649-cb9612d7b50d","fullName":"Bob Smith","emails":[{"value":"bob@example.com","type":"work"}],"phones":[{"value":"+1 555 0100","type":"cell"}],"org":"Acme, Inc.","etag":"\"3041513e1812dff9f1f1a41253e7437e5a4fc560932e10f33a49ab0566dfda6f\"","href":"http://127.0.0.1:34093/tester/work/1f07b6aa-e11d-46b0-b649-cb9612d7b50d.vcf"}
+PASS  create contact (PUT If-None-Match: *)
+PASS  get contact (+ raw vcard)
+PASS  list contacts (all books)  -- count=2
+PASS  search by name (case-insensitive, umlaut)
+PASS  search by email
+PASS  search by phone (digits-insensitive)
+PASS  search with no match -> empty
+      updated: {"uid":"seed-anna","fullName":"Anna Müller","emails":[{"value":"anna@example.com","type":"work"}],"phones":[{"value":"+49 30 999","type":"work"}],"org":"Müller GmbH","etag":"\"3bb521cebf9311c3f83ac3b50d67f6b74c16d8f4878b6c72fecc9f5e3caf4054\"","href":"http://127.0.0.1:34093/tester/contacts/seed-anna.vcf"}
+PASS  update contact with correct etag (PUT If-Match)  -- etag "382ead773… -> "3bb521ceb…
+PASS  update preserves unknown properties (ADR, NOTE folded, X-CUSTOM, PHOTO)
+      stale update error: "Precondition failed (412) for PUT /tester/contacts/seed-anna.vcf: the etag does not match the current version on the server (the contact changed since it was read). Re-read it with carddav_get_contact and retry with the fresh etag."
+PASS  stale-etag update -> 412
+PASS  stale-etag delete -> 412
+PASS  stale writes did not change the contact
+PASS  delete contact with current etag (DELETE If-Match)
+PASS  get after delete -> 404  -- Not found (404) for GET /tester/work/1f07b6aa-e11d-46b0-b649-cb9612d7b50d.vcf: the contact or address book does not exist (it may have been deleted or moved).
+      bad password error: "Authentication failed (401) for PROPFIND /: check CARDDAV_USERNAME and CARDDAV_PASSWORD (iCloud/Fastmail/Nextcloud need an app-specific password)."
+PASS  bad password -> 401
+PASS  invalid tool arguments rejected at boundary  -- Invalid arguments: unknown argument "fullname"
+
+21/21 passed

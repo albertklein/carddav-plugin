@@ -1,0 +1,16 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "carddav": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["server/index.mjs"],
+      "cwd": "${CURSOR_PLUGIN_ROOT}",
+      "env": {
+        "CARDDAV_URL": "${CARDDAV_URL}",
+        "CARDDAV_USERNAME": "${CARDDAV_USERNAME}",
+        "CARDDAV_PASSWORD": "${CARDDAV_PASSWORD}"
+      }
+    }
+  }
+}

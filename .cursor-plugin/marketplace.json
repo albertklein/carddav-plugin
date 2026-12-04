@@ -1,0 +1,18 @@
+{
+  "name": "carddav-contacts",
+  "displayName": "CardDAV Contacts",
+  "owner": {
+    "name": "Albert Klein"
+  },
+  "metadata": {
+    "description": "Private team marketplace entry for the CardDAV Contacts plugin.",
+    "version": "0.1.0"
+  },
+  "plugins": [
+    {
+      "name": "carddav-contacts",
+      "source": ".",
+      "description": "List, search, create, update and delete contacts on any CardDAV server."
+    }
+  ]
+}
