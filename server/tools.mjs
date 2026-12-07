@@ -54,12 +54,12 @@ export const TOOLS = [
   },
   {
     name: "carddav_update_contact",
-    description: `Update fields of an existing contact. Only the fields you pass change; all other vCard properties (addresses, notes, photos...) are preserved. Requires the current etag (optimistic locking; a stale etag fails with 412). Returns the updated ${contactShape}.`,
+    description: `Update fields of an existing contact. Only the fields you pass change; all other vCard properties (addresses, notes, photos...) are preserved. Uses optimistic locking when an etag is available (a stale etag fails with 412); omitting etag re-reads the contact and sends If-Match with the fresh etag when the server provided one. Returns the updated ${contactShape}.`,
     inputSchema: {
       type: "object",
       properties: {
         href: str("Contact href."),
-        etag: str("Current etag of the contact (from get/list). Omit only to force-overwrite without a conflict check."),
+        etag: str("Current etag of the contact (from get/list). If omitted, the fresh etag is re-read and sent as If-Match when the server provided one; if no etag is available the update goes without If-Match."),
         fullName: str("New display name."),
         emails: typedList("email addresses"),
         phones: typedList("phone numbers"),
