@@ -110,12 +110,21 @@ export function patchVCard(existingText, input) {
 function applyFields(card, input, isNew) {
   if (input.fullName !== undefined) {
     setProp(card, "FN", escapeText(input.fullName));
+    // Derive Family (last token) and Given (rest) from FN.
+    const tokens = input.fullName.trim().split(/\s+/).filter(Boolean);
+    const family = tokens.length > 1 ? tokens.pop() : "";
+    const given = tokens.join(" ");
     const n = getProp(card, "N");
-    if (isNew || !n) {
-      // Derive N = Family;Given;Middle;Prefix;Suffix from FN (last token = family).
-      const tokens = input.fullName.trim().split(/\s+/).filter(Boolean);
-      const family = tokens.length > 1 ? tokens.pop() : "";
-      setProp(card, "N", [family, tokens.join(" "), "", "", ""].map(escapeText).join(";"));
+    if (isNew || !n || !n.value.trim()) {
+      setProp(card, "N", [family, given, "", "", ""].map(escapeText).join(";"));
+    } else {
+      // On update, replace only family and given; keep additional names,
+      // honorific prefixes and suffixes untouched (already escaped, kept raw).
+      const parts = splitComponents(n.value);
+      while (parts.length < 5) parts.push("");
+      parts[0] = escapeText(family);
+      parts[1] = escapeText(given);
+      setProp(card, "N", parts.join(";"));
     }
   }
   if (input.emails !== undefined) replaceMulti(card, "EMAIL", input.emails);

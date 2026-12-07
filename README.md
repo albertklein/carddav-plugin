@@ -102,7 +102,7 @@ type Contact = {
 };
 ```
 
-Create and update accept the same fields (except `uid`/`etag`/`href`); only the fields you pass change. Pass `null` or `""` for `org`/`bday`/`note`/`title`/`url`, or `[]` for `emails`/`phones`/`addresses`, to remove that property. Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (photos, `X-*`, and other vCard properties) are kept as they are.
+Create and update accept the same fields (except `uid`/`etag`/`href`); only the fields you pass change. Pass `null` or `""` for `org`/`bday`/`note`/`title`/`url`, or `[]` for `emails`/`phones`/`addresses`, to remove that property. Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (photos, `X-*`, and other vCard properties) are kept as they are. Updating `fullName` also updates the `N` family and given components while leaving additional names, honorific prefixes and suffixes untouched.
 
 Search downloads the address book and filters it locally, so it may be slow on very large address books.
 

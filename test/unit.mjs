@@ -109,6 +109,20 @@ t("patchVCard changes only requested fields, keeps ADR/NOTE/X-*/PHOTO and email 
   assert.ok(out.endsWith("END:VCARD\r\n"));
 });
 
+t("patchVCard fullName update syncs N family/given, keeps additional/prefix/suffix", () => {
+  const v = "BEGIN:VCARD\nVERSION:3.0\nUID:u4\nFN:John Smith\nN:Smith;John;Q;Dr;Jr\nEND:VCARD";
+  const out = patchVCard(v, { fullName: "Jane Doe" });
+  assert.ok(out.includes("FN:Jane Doe"));
+  assert.ok(out.includes("N:Doe;Jane;Q;Dr;Jr"), out);
+  const single = patchVCard(v, { fullName: "Madonna" });
+  assert.ok(single.includes("N:;Madonna;Q;Dr;Jr"), single);
+});
+
+t("patchVCard fullName update creates N when missing", () => {
+  const out = patchVCard("BEGIN:VCARD\nVERSION:3.0\nUID:u5\nFN:Ann\nEND:VCARD", { fullName: "Ann Lee" });
+  assert.ok(out.includes("FN:Ann Lee") && out.includes("N:Lee;Ann;;;"));
+});
+
 t("patchVCard org null removes ORG; empty arrays remove emails", () => {
   const out = patchVCard("BEGIN:VCARD\nVERSION:3.0\nFN:A\nORG:X\nEMAIL:a@b\nEND:VCARD", { org: null, emails: [] });
   assert.ok(!out.includes("ORG:") && !out.includes("EMAIL:"));
