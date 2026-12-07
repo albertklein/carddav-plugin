@@ -1,8 +1,12 @@
 #!/usr/bin/env node
 // Unit tests for the pure vCard/Contact functions (no network).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { parseVCard, serializeVCard } from "../server/vcard.mjs";
 import { toContact, buildVCard, patchVCard, matches } from "../server/contact.mjs";
+import { VERSION, USER_AGENT } from "../server/version.mjs";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`PASS  ${name}`); };
@@ -66,6 +70,12 @@ t("search matches name/org/email case-insensitively and phone by digits", () => 
   const c = { fullName: "Zoë Müller", org: "Acme", emails: [{ value: "Z@Example.com" }], phones: [{ value: "+49 (170) 123-45" }] };
   assert.ok(matches(c, "zoë") && matches(c, "acme") && matches(c, "z@example") && matches(c, "170123") && matches(c, ""));
   assert.ok(!matches(c, "bob") && !matches(c, "12"));
+});
+
+t("version matches package.json; User-Agent derives from it", () => {
+  const pkg = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "package.json"), "utf8"));
+  assert.equal(VERSION, pkg.version);
+  assert.equal(USER_AGENT, `carddav-plugin/${pkg.version}`);
 });
 
 console.log(`\n${n}/${n} passed`);

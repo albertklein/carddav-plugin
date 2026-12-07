@@ -1,4 +1,5 @@
 import { appendFileSync } from "node:fs";
+import { USER_AGENT } from "./version.mjs";
 // CardDAV/WebDAV transport: HTTP + Basic auth, discovery, REPORT listing, PUT/DELETE.
 // Boundary: all server responses and status codes are translated to CardDavError here.
 
@@ -46,7 +47,7 @@ export class CardDavClient {
   }
 
   async request(method, url, { headers = {}, body, precondition } = {}) {
-    const reqHeaders = { Authorization: this.auth, "User-Agent": "carddav-plugin/0.1.0", ...headers };
+    const reqHeaders = { Authorization: this.auth, "User-Agent": USER_AGENT, ...headers };
     let res;
     try {
       res = await this.fetch(url, { method, headers: reqHeaders, body, redirect: "manual" });
