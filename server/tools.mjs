@@ -77,7 +77,7 @@ export const TOOLS = [
   },
   {
     name: "carddav_update_contact",
-    description: `Update fields of an existing contact. Only the fields you pass change; all other vCard properties (addresses, notes, photos...) are preserved. Uses optimistic locking when an etag is available (a stale etag fails with 412); omitting etag re-reads the contact and sends If-Match with the fresh etag when the server provided one. Returns the updated ${contactShape}.`,
+    description: `Update fields of an existing contact. Only the fields you pass change; all other vCard properties (addresses, notes, photos...) are preserved. Updating fullName also updates the N family and given components while leaving additional names, honorific prefixes and suffixes untouched. Uses optimistic locking when an etag is available (a stale etag fails with 412); omitting etag re-reads the contact and sends If-Match with the fresh etag when the server provided one. Returns the updated ${contactShape}.`,
     inputSchema: {
       type: "object",
       properties: {

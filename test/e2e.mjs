@@ -188,6 +188,13 @@ async function main() {
       && upd2.data.addresses?.length === 0 && upd2.data.bday === null && upd2.data.title === "Senior Researcher"
       && !raw2.includes("NOTE:") && !raw2.includes("URL:") && !/\bADR[;:]/.test(raw2) && !raw2.includes("BDAY:") && raw2.includes("TITLE:Senior Researcher"));
 
+    // 7b rename keeps FN and N in sync
+    const ren = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd2.data.etag, fullName: "Anna Schmidt" });
+    const raw3 = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
+    show("renamed", ren.data);
+    check("rename updates FN and N together",
+      !ren.isError && ren.data.fullName === "Anna Schmidt" && raw3.includes("FN:Anna Schmidt") && raw3.includes("N:Schmidt;Anna;;;"));
+
     // 8 stale etag -> 412
     const stale = await mcp.call("carddav_update_contact", { href: seedHref, etag: before.data.etag, org: "Should Not Apply" });
     const staleDel = await mcp.call("carddav_delete_contact", { href: seedHref, etag: before.data.etag });
