@@ -145,3 +145,107 @@ ta("queryAll surfaces non-fallback REPORT errors (500) without PROPFIND", async 
 for (const [name, fn] of deferred) { await fn(); n++; console.log(`PASS  ${name}`); }
 
 console.log(`\n${n}/${n} passed`);
+
+// ---------------------------------------------------------------------------
+// Issue #5 (update-etag docs vs. If-Match behavior): new tests live here only,
+// at the END of this file, to minimise merge conflicts with other branches.
+// Behaviour locked in: carddav_update_contact sends If-Match when an etag
+// is available. Omitting `etag` re-reads the contact and guards with the
+// fresh etag; when neither caller nor server supplies an etag the update
+// goes without If-Match.
+// ---------------------------------------------------------------------------
+import { createHandlers, TOOLS } from "../server/tools.mjs";
+
+const VCARD = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u5\r\nFN:Ann\r\nEND:VCARD\r\n";
+const fakeClient = (seen) => ({
+  async get(href) { return { href, etag: '"fresh-etag"', vcard: VCARD }; },
+  async update(href, text, etag) { seen.etag = etag; return { href }; },
+});
+const updateTool = TOOLS.find((t) => t.name === "carddav_update_contact");
+
+let m = 0;
+const asyncT = async (name, fn) => { await fn(); m++; console.log(`PASS  ${name}`); };
+
+await asyncT("issue #5: update without etag still sends If-Match with the fresh etag", async () => {
+  const seen = {};
+  const h = createHandlers(fakeClient(seen));
+  await h.carddav_update_contact({ href: "/book/c.vcf", fullName: "Ann New" });
+  assert.equal(seen.etag, '"fresh-etag"');
+});
+
+await asyncT("issue #5: update with explicit etag sends that etag", async () => {
+  const seen = {};
+  const h = createHandlers(fakeClient(seen));
+  await h.carddav_update_contact({ href: "/book/c.vcf", etag: '"caller-etag"', fullName: "Ann New" });
+  assert.equal(seen.etag, '"caller-etag"');
+});
+
+await asyncT("issue #5: update schema no longer claims force-overwrite without a conflict check", async () => {
+  const etagDesc = updateTool.inputSchema.properties.etag.description;
+  assert.ok(!/force-overwrite|without a conflict check/i.test(etagDesc), etagDesc);
+  assert.match(updateTool.description, /If-Match/i);
+});
+
+await asyncT("issue #5: update without any etag sends no If-Match guard (undefined)", async () => {
+  const seen = {};
+  const noEtagClient = {
+    async get(href) { return { href, etag: null, vcard: VCARD }; },
+    async update(href, text, etag) { seen.etag = etag; return { href }; },
+  };
+  const h = createHandlers(noEtagClient);
+  await h.carddav_update_contact({ href: "/book/c.vcf", fullName: "Ann New" });
+  assert.equal(seen.etag, undefined);
+});
+
+// Real omitted-etag coverage through CardDavClient with a fake fetch:
+// asserts the PUT wire request carries If-Match equal to the freshly read
+// ETag when etag is omitted, omits it when the server provides none, and
+// surfaces 412 when the contact changes between re-read and PUT.
+const hdrs = (etag) => new Headers(etag ? { ETag: etag } : {});
+const clientWithFetch = (fakeFetch) =>
+  createHandlers(new CardDavClient({ url: "http://x/", username: "u", password: "p", fetchImpl: fakeFetch }));
+
+await asyncT("issue #5: omitted etag PUT carries If-Match equal to the freshly read ETag", async () => {
+  const seen = {};
+  const h = clientWithFetch(async (url, { method, headers }) => {
+    if (method === "GET") return { status: 200, headers: hdrs('"fresh-etag"'), text: async () => VCARD };
+    if (method === "PUT") {
+      seen.ifMatch = headers["If-Match"];
+      seen.hasIfMatch = "If-Match" in headers;
+      return { status: 200, headers: hdrs('"new-etag"'), text: async () => "" };
+    }
+    throw new Error(`unexpected ${method}`);
+  });
+  await h.carddav_update_contact({ href: "http://x/book/c.vcf", fullName: "Ann New" });
+  assert.equal(seen.ifMatch, '"fresh-etag"');
+  assert.equal(seen.hasIfMatch, true);
+});
+
+await asyncT("issue #5: omitted etag with no server etag sends no If-Match header", async () => {
+  const seen = {};
+  const h = clientWithFetch(async (url, { method, headers }) => {
+    if (method === "GET") return { status: 200, headers: hdrs(null), text: async () => VCARD };
+    if (method === "PUT") {
+      seen.hasIfMatch = "If-Match" in headers;
+      return { status: 200, headers: hdrs(null), text: async () => "" };
+    }
+    throw new Error(`unexpected ${method}`);
+  });
+  await h.carddav_update_contact({ href: "http://x/book/c.vcf", fullName: "Ann New" });
+  assert.equal(seen.hasIfMatch, false);
+});
+
+await asyncT("issue #5: concurrent change between re-read and PUT surfaces 412", async () => {
+  const h = clientWithFetch(async (url, { method }) => {
+    if (method === "GET") return { status: 200, headers: hdrs('"v1"'), text: async () => VCARD };
+    // Server state moved on after our re-read: our If-Match (v1) is stale.
+    if (method === "PUT") return { status: 412, headers: hdrs(null), text: async () => "precondition failed" };
+    throw new Error(`unexpected ${method}`);
+  });
+  await assert.rejects(
+    h.carddav_update_contact({ href: "http://x/book/c.vcf", fullName: "Ann New" }),
+    (e) => e?.status === 412,
+  );
+});
+
+console.log(`\n${m}/${m} issue-#5 tests passed`);

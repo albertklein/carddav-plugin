@@ -74,7 +74,7 @@ Once the MCP server is running, the agent can use these tools:
 | `carddav_list_contacts` | List contacts, optionally filtered by `query` (name, org, email, phone) |
 | `carddav_get_contact` | Get one contact by `href`, including the raw vCard |
 | `carddav_create_contact` | Create a contact (`PUT` with `If-None-Match: *`) |
-| `carddav_update_contact` | Patch fields of a contact (`PUT` with `If-Match: <etag>`), other vCard properties preserved |
+| `carddav_update_contact` | Patch fields of a contact (`PUT` with `If-Match`: the given `etag`, otherwise the etag freshly read just before the write when the server provides one), other vCard properties preserved |
 | `carddav_delete_contact` | Delete a contact (`DELETE` with `If-Match: <etag>` when given) |
 
 All tools return the same shape:

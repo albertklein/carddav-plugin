@@ -15,7 +15,7 @@ Use the `carddav_*` MCP tools when the user asks about their address book or con
 | List or search contacts | `carddav_list_contacts` | Optional `query` matches name, org, email or phone; optional `addressBook`, `limit`. |
 | Read one contact (incl. raw vCard) | `carddav_get_contact` | Needs `href`. Returns the current `etag`. |
 | Add a contact | `carddav_create_contact` | `fullName` required; `emails`/`phones` are lists of strings or `{value, type}`. Never overwrites. |
-| Change a contact | `carddav_update_contact` | Needs `href` and the current `etag`. Only the fields you pass change; pass the full list for `emails`/`phones` (it replaces them). |
+| Change a contact | `carddav_update_contact` | Needs `href`; `etag` is optional but recommended (when omitted, the fresh etag is re-read and sent as `If-Match` when the server provides one). Only the fields you pass change; pass the full list for `emails`/`phones` (it replaces them). |
 | Remove a contact | `carddav_delete_contact` | Needs `href`; pass `etag`. Irreversible: confirm with the user first. |
 
 ## Rules
