@@ -1,7 +1,8 @@
 // Contact domain model: mapping between vCard text and
 // Contact = { uid, fullName, emails: [{value,type?}], phones: [{value,type?}], org,
 //   bday, addresses: [{type?,street?,city?,region?,postalCode?,country?,poBox?,extended?}],
-//   note, title, url, etag, href }
+//   note, title, url, nicknames: string[], categories: string[],
+//   impps: [{value,type?}], etag, href }
 import { randomUUID } from "node:crypto";
 import { parseVCard, serializeVCard, unescapeText, escapeText, getProp, getTypes, setProp } from "./vcard.mjs";
 
@@ -36,6 +37,9 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
     note: single("NOTE"),
     title: single("TITLE"),
     url: single("URL", { text: false }),
+    nicknames: listValues(card, "NICKNAME"),
+    categories: listValues(card, "CATEGORIES"),
+    impps: card.lines.filter((l) => l.name === "IMPP").map(typedValue),
     etag: etag ?? null,
     href,
   };
@@ -46,6 +50,18 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
 /** Split a structured value (N, ORG) on unescaped ';'. */
 function splitComponents(v) {
   return v.split(/(?<!\\);/);
+}
+
+/** Split a comma-separated list value (NICKNAME, CATEGORIES) on unescaped ','. */
+function splitList(v) {
+  return v.split(/(?<!\\),/);
+}
+
+// NICKNAME / CATEGORIES: comma-separated TEXT values; empty arrays when absent.
+function listValues(card, name) {
+  return card.lines.filter((l) => l.name === name)
+    .flatMap((l) => splitList(l.value).map((p) => unescapeText(p).trim()))
+    .filter(Boolean);
 }
 
 function typedValue(line) {
@@ -82,7 +98,7 @@ function serializeAdr(e) {
 const hasAdrContent = (e) => ["poBox", "extended", "street", "city", "region", "postalCode", "country"]
   .some((k) => String(e[k] ?? "").trim() !== "");
 
-/** Build a new vCard 3.0 for create. input: { fullName, emails?, phones?, org?, bday?, addresses?, note?, title?, url? } */
+/** Build a new vCard 3.0 for create. input: { fullName, emails?, phones?, org?, bday?, addresses?, note?, title?, url?, nicknames?, categories?, impps? } */
 export function buildVCard(input, uid = randomUUID()) {
   const card = { version: "3.0", lines: [] };
   setProp(card, "VERSION", "3.0");
@@ -97,7 +113,8 @@ export function buildVCard(input, uid = randomUUID()) {
  * (photos, X-* ...) is kept byte-for-byte as parsed.
  * A provided array replaces all EMAIL/TEL lines; [] removes them. org: null/"" removes ORG.
  * Same convention for the new fields: bday/note/title/url null/"" removes the
- * property; addresses: [] removes all ADR lines.
+ * property; addresses/impps: [] removes all ADR/IMPP lines;
+ * nicknames/categories: [] removes the NICKNAME/CATEGORIES property.
  */
 export function patchVCard(existingText, input) {
   const card = parseVCard(existingText);
@@ -147,6 +164,16 @@ function applyFields(card, input, isNew) {
     }
   }
   if (input.addresses !== undefined) replaceAdr(card, input.addresses);
+  if (input.nicknames !== undefined) setList(card, "NICKNAME", input.nicknames);
+  if (input.categories !== undefined) setList(card, "CATEGORIES", input.categories);
+  if (input.impps !== undefined) replaceMulti(card, "IMPP", input.impps);
+}
+
+// Set a comma-separated list property (NICKNAME, CATEGORIES); [] removes it.
+function setList(card, name, values) {
+  card.lines = card.lines.filter((l) => l.name !== name);
+  const items = (values ?? []).map((v) => escapeText(String(v)).trim()).filter(Boolean);
+  if (items.length) card.lines.push({ group: null, name, params: [], value: items.join(",") });
 }
 
 // Set a single-occurrence property; null/"" removes it. text=true escapes TEXT values.
@@ -193,12 +220,13 @@ function replaceMulti(card, name, entries, mapValue = (v) => v) {
 
 const digits = (s) => String(s).replace(/\D+/g, "");
 
-/** Client-side search matcher: case-insensitive substring on name/org/email/note/title/url/bday/address text, digits-only substring on phone. */
+/** Client-side search matcher: case-insensitive substring on name/org/email/note/title/url/bday/address/nickname/category text, digits-only substring on phone. */
 export function matches(contact, query) {
   if (!query || !query.trim()) return true;
   const q = query.trim().toLowerCase();
   const qd = digits(q);
   const hay = [contact.fullName, contact.org ?? "", contact.note ?? "", contact.title ?? "", contact.url ?? "", contact.bday ?? "",
+    ...(contact.nicknames ?? []), ...(contact.categories ?? []),
     ...(contact.addresses ?? []).map((a) => [a.street, a.city, a.region, a.postalCode, a.country, a.poBox, a.extended].filter(Boolean).join(" "))];
   if (hay.some((s) => s.toLowerCase().includes(q))) return true;
   if (contact.emails.some((e) => e.value.toLowerCase().includes(q))) return true;

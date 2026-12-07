@@ -30,7 +30,8 @@ t("maps vCard to Contact shape with typed emails/phones", () => {
   const v = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u1\r\nFN:Jane Doe\r\nEMAIL;TYPE=HOME:j@example.com\r\nTEL;TYPE=CELL:+49 1\r\nORG:ACME;Sales\r\nEND:VCARD\r\n";
   assert.deepEqual(toContact({ href: "/x/u1.vcf", etag: '"e"', vcard: v }), {
     uid: "u1", fullName: "Jane Doe", emails: [{ value: "j@example.com", type: "home" }], phones: [{ value: "+49 1", type: "cell" }],
-    org: "ACME, Sales", bday: null, addresses: [], note: null, title: null, url: null, etag: '"e"', href: "/x/u1.vcf",
+    org: "ACME, Sales", bday: null, addresses: [], note: null, title: null, url: null,
+    nicknames: [], categories: [], impps: [], etag: '"e"', href: "/x/u1.vcf",
   });
 });
 
@@ -327,3 +328,79 @@ await asyncT("issue #5: concurrent change between re-read and PUT surfaces 412",
 });
 
 console.log(`\n${m}/${m} issue-#5 tests passed`);
+
+// ---------------------------------------------------------------------------
+// Issue #18 (NICKNAME, CATEGORIES, IMPP): new tests live here only,
+// at the END of this file, to minimise merge conflicts with other branches.
+// ---------------------------------------------------------------------------
+const n18 = n;
+
+t("issue #18: parses NICKNAME/CATEGORIES/IMPP incl escaped commas", () => {
+  const v = ["BEGIN:VCARD", "VERSION:3.0", "UID:u18", "FN:Ann",
+    "NICKNAME:Bob\\,Bobby,Jim",
+    "CATEGORIES:friends\\,close,coworkers",
+    "IMPP;TYPE=HOME:xmpp:ann@example.com",
+    "IMPP:sip:ann@example.org",
+    "END:VCARD", ""].join("\r\n");
+  const c = toContact({ href: "/x", vcard: v });
+  assert.deepEqual(c.nicknames, ["Bob,Bobby", "Jim"]);
+  assert.deepEqual(c.categories, ["friends,close", "coworkers"]);
+  assert.deepEqual(c.impps, [{ value: "xmpp:ann@example.com", type: "home" }, { value: "sip:ann@example.org" }]);
+});
+
+t("issue #18: absent NICKNAME/CATEGORIES/IMPP give empty arrays", () => {
+  const c = toContact({ href: "/x", vcard: "BEGIN:VCARD\nVERSION:3.0\nUID:u\nFN:Ann\nEND:VCARD" });
+  assert.deepEqual(c.nicknames, []);
+  assert.deepEqual(c.categories, []);
+  assert.deepEqual(c.impps, []);
+});
+
+t("issue #18: buildVCard writes new fields and round-trips incl escaping", () => {
+  const { text } = buildVCard({
+    fullName: "Bob", nicknames: ["Bob,Bobby", "Jim"], categories: ["friends,close"],
+    impps: [{ value: "xmpp:bob@example.com", type: "home" }, { value: "sip:bob@example.org" }],
+  }, "u19");
+  assert.ok(text.includes("NICKNAME:Bob\\,Bobby,Jim"), text);
+  assert.ok(text.includes("CATEGORIES:friends\\,close"), text);
+  assert.ok(text.includes("IMPP;TYPE=HOME:xmpp:bob@example.com"), text);
+  assert.ok(text.includes("IMPP:sip:bob@example.org"), text);
+  const c = toContact({ href: "/x", vcard: text });
+  assert.deepEqual(c.nicknames, ["Bob,Bobby", "Jim"]);
+  assert.deepEqual(c.categories, ["friends,close"]);
+  assert.deepEqual(c.impps, [{ value: "xmpp:bob@example.com", type: "home" }, { value: "sip:bob@example.org" }]);
+});
+
+t("issue #18: patchVCard sets and removes nicknames/categories/impps", () => {
+  const v = "BEGIN:VCARD\nVERSION:3.0\nUID:u\nFN:A\nEND:VCARD\n";
+  const out = patchVCard(v, {
+    nicknames: ["Al"], categories: ["a,b", "c"],
+    impps: [{ value: "xmpp:a@example.com", type: "work" }],
+  });
+  assert.ok(out.includes("NICKNAME:Al"), out);
+  assert.ok(out.includes("CATEGORIES:a\\,b,c"), out);
+  assert.ok(out.includes("IMPP;TYPE=WORK:xmpp:a@example.com"), out);
+  const removed = patchVCard(out, { nicknames: [], categories: [], impps: [] });
+  assert.ok(!/NICKNAME:|CATEGORIES:|\bIMPP[;:]/.test(removed), removed);
+  assert.deepEqual(toContact({ href: "/x", vcard: removed }).nicknames, []);
+  assert.deepEqual(toContact({ href: "/x", vcard: removed }).categories, []);
+  assert.deepEqual(toContact({ href: "/x", vcard: removed }).impps, []);
+});
+
+t("issue #18: patchVCard changes only requested fields, keeps NICKNAME/CATEGORIES/IMPP", () => {
+  const v = ["BEGIN:VCARD", "VERSION:3.0", "UID:u20", "FN:Al", "NICKNAME:Ally",
+    "CATEGORIES:friends", "IMPP;TYPE=HOME:xmpp:al@example.com", "X-KEEP:yes", "END:VCARD", ""].join("\r\n");
+  const out = patchVCard(v, { title: "Dr." });
+  assert.ok(out.includes("NICKNAME:Ally") && out.includes("CATEGORIES:friends")
+    && out.includes("IMPP;TYPE=HOME:xmpp:al@example.com") && out.includes("X-KEEP:yes"), out);
+});
+
+t("issue #18: search matches nicknames and categories", () => {
+  const c = {
+    fullName: "Ann", org: "", emails: [], phones: [], note: null, title: null, url: null, bday: null,
+    addresses: [], nicknames: ["Bob,Bobby"], categories: ["bookclub"], impps: [],
+  };
+  assert.ok(matches(c, "bobby") && matches(c, "BOOKCLUB"));
+  assert.ok(!matches(c, "zzz-no-match"));
+});
+
+console.log(`\n${n - n18}/${n - n18} issue-#18 tests passed`);

@@ -90,6 +90,7 @@ async function main() {
     // Seeded vCard 3.0 with structured fields (ADR, BDAY, NOTE, TITLE, URL) plus unknown ones (X-CUSTOM, PHOTO) and a folded line.
     const seed = ["BEGIN:VCARD", "VERSION:3.0", "UID:seed-anna", "FN:Anna Müller", "N:Müller;Anna;;;", "EMAIL;TYPE=WORK:anna@example.com",
       "TEL;TYPE=CELL:+49 170 1234567", "BDAY:1984-07-03", "TITLE:Researcher", "URL:https://anna.example/",
+      "NICKNAME:Annie", "CATEGORIES:team-a\\,alpha,testers", "IMPP;TYPE=HOME:xmpp:anna@example.com",
       "ADR;TYPE=HOME:;;Hauptstr. 1;Berlin;;10115;Germany", "NOTE:Seeded note\\, with comma and a very long",
       "  continuation that was folded", "X-CUSTOM:keep-me", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA", "END:VCARD", ""].join("\r\n");
     const s = await fetch(`${base}/${USER}/contacts/seed-anna.vcf`, { method: "PUT", headers: { Authorization: auth, "Content-Type": "text/vcard" }, body: seed });
@@ -126,24 +127,30 @@ async function main() {
     const created = await mcp.call("carddav_create_contact", { addressBook: `${base}/${USER}/work/`, fullName: "Bob Smith",
       emails: [{ value: "bob@example.com", type: "work" }], phones: [{ value: "+1 555 0100", type: "cell" }], org: "Acme, Inc.",
       bday: "1991-02-03", addresses: [{ type: "home", street: "Elbchaussee 7", city: "Hamburg", postalCode: "22765", country: "Germany" }],
-      note: "Bob note alpha", title: "Designer", url: "https://bob.example/" });
+      note: "Bob note alpha", title: "Designer", url: "https://bob.example/",
+      nicknames: ["Bobby"], categories: ["vip"], impps: [{ value: "xmpp:bob@example.com", type: "home" }] });
     const bob = created.data;
     show("created", bob);
     check("create contact (PUT If-None-Match: *)", !created.isError && bob?.uid && bob.fullName === "Bob Smith" && bob.emails[0].type === "work" && bob.org === "Acme, Inc." && bob.etag
       && bob.bday === "1991-02-03" && bob.addresses?.length === 1 && bob.addresses[0].city === "Hamburg" && bob.addresses[0].type === "home"
-      && bob.note === "Bob note alpha" && bob.title === "Designer" && bob.url === "https://bob.example/");
+      && bob.note === "Bob note alpha" && bob.title === "Designer" && bob.url === "https://bob.example/"
+      && bob.nicknames?.[0] === "Bobby" && bob.categories?.[0] === "vip"
+      && bob.impps?.[0]?.value === "xmpp:bob@example.com" && bob.impps?.[0]?.type === "home");
 
     // 5 get
     const got = await mcp.call("carddav_get_contact", { href: bob.href });
     check("get contact (+ raw vcard)", !got.isError && got.data.uid === bob.uid && got.data.etag === bob.etag && /^BEGIN:VCARD/.test(got.data.vcard)
       && got.data.bday === "1991-02-03" && got.data.addresses?.[0]?.street === "Elbchaussee 7" && got.data.note === "Bob note alpha"
       && got.data.title === "Designer" && got.data.url === "https://bob.example/"
-      && /BDAY:1991-02-03/.test(got.data.vcard) && /ADR;TYPE=HOME:;;Elbchaussee 7;Hamburg;;22765;Germany/.test(got.data.vcard));
+      && got.data.nicknames?.[0] === "Bobby" && got.data.categories?.[0] === "vip" && got.data.impps?.[0]?.value === "xmpp:bob@example.com"
+      && /BDAY:1991-02-03/.test(got.data.vcard) && /ADR;TYPE=HOME:;;Elbchaussee 7;Hamburg;;22765;Germany/.test(got.data.vcard)
+      && /NICKNAME:Bobby/.test(got.data.vcard) && /CATEGORIES:vip/.test(got.data.vcard) && /IMPP;TYPE=HOME:xmpp:bob@example\.com/.test(got.data.vcard));
 
     // 6 list + search
     const all = await mcp.call("carddav_list_contacts");
     check("list contacts (all books)", all.data?.count === 2, `count=${all.data?.count}`);
-    check("list returns structured fields", all.data?.contacts?.every((c) => Array.isArray(c.addresses) && "bday" in c && "note" in c && "title" in c && "url" in c));
+    check("list returns structured fields", all.data?.contacts?.every((c) => Array.isArray(c.addresses) && "bday" in c && "note" in c && "title" in c && "url" in c
+      && Array.isArray(c.nicknames) && Array.isArray(c.categories) && Array.isArray(c.impps)));
     const byName = await mcp.call("carddav_list_contacts", { query: "müller" });
     const byEmail = await mcp.call("carddav_list_contacts", { query: "BOB@example" });
     const byPhone = await mcp.call("carddav_list_contacts", { query: "555 0100" });
@@ -153,6 +160,9 @@ async function main() {
     const byUrl = await mcp.call("carddav_list_contacts", { query: "anna.example" });
     const byAddr = await mcp.call("carddav_list_contacts", { query: "10115" });
     const byBday = await mcp.call("carddav_list_contacts", { query: "1984" });
+    const byNick = await mcp.call("carddav_list_contacts", { query: "bobby" });
+    const byNickSeed = await mcp.call("carddav_list_contacts", { query: "annie" });
+    const byCat = await mcp.call("carddav_list_contacts", { query: "testers" });
     const none = await mcp.call("carddav_list_contacts", { query: "zzz-no-match" });
     check("search by name (case-insensitive, umlaut)", byName.data?.count === 1 && byName.data.contacts[0].uid === "seed-anna");
     check("search by email", byEmail.data?.count === 1 && byEmail.data.contacts[0].uid === bob.uid);
@@ -163,13 +173,18 @@ async function main() {
     check("search by url", byUrl.data?.count === 1 && byUrl.data.contacts[0].uid === "seed-anna");
     check("search by address text", byAddr.data?.count === 1 && byAddr.data.contacts[0].uid === "seed-anna");
     check("search by birthday", byBday.data?.count === 1 && byBday.data.contacts[0].uid === "seed-anna");
+    check("search by nickname", byNick.data?.count === 1 && byNick.data.contacts[0].uid === bob.uid
+      && byNickSeed.data?.count === 1 && byNickSeed.data.contacts[0].uid === "seed-anna");
+    check("search by category (escaped comma value)", byCat.data?.count === 1 && byCat.data.contacts[0].uid === "seed-anna");
     check("search with no match -> empty", none.data?.count === 0);
 
     // 7 update with etag: set title + replace addresses, keep BDAY/URL/NOTE/X-CUSTOM/PHOTO
     const seedHref = `${base}/${USER}/contacts/seed-anna.vcf`;
     const before = await mcp.call("carddav_get_contact", { href: seedHref });
     check("seed exposes structured fields", before.data?.bday === "1984-07-03" && before.data?.title === "Researcher"
-      && before.data?.url === "https://anna.example/" && before.data?.addresses?.[0]?.city === "Berlin");
+      && before.data?.url === "https://anna.example/" && before.data?.addresses?.[0]?.city === "Berlin"
+      && before.data?.nicknames?.[0] === "Annie" && before.data?.categories?.length === 2 && before.data?.categories?.[0] === "team-a,alpha"
+      && before.data?.impps?.[0]?.value === "xmpp:anna@example.com" && before.data?.impps?.[0]?.type === "home");
     const upd = await mcp.call("carddav_update_contact", { href: seedHref, etag: before.data.etag, phones: [{ value: "+49 30 999", type: "work" }], org: "Müller GmbH",
       title: "Senior Researcher", addresses: [{ type: "work", street: "Neue Str. 5", city: "Hamburg", postalCode: "20354", country: "Germany" }] });
     const raw = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
@@ -179,7 +194,8 @@ async function main() {
     check("update sets title/addresses, preserves untouched properties (BDAY, URL, NOTE folded, X-CUSTOM, PHOTO)",
       raw.includes("ADR;TYPE=WORK:;;Neue Str. 5;Hamburg;;20354;Germany") && raw.includes("TITLE:Senior Researcher")
       && raw.includes("BDAY:1984-07-03") && raw.includes("URL:https://anna.example/")
-      && raw.includes("NOTE:Seeded note\\, with comma and a very long continuation that was folded") && raw.includes("X-CUSTOM:keep-me") && raw.includes("PHOTO;ENCODING=b;TYPE=JPEG:AAAA") && raw.includes("EMAIL;TYPE=WORK:anna@example.com"));
+      && raw.includes("NOTE:Seeded note\\, with comma and a very long continuation that was folded") && raw.includes("X-CUSTOM:keep-me") && raw.includes("PHOTO;ENCODING=b;TYPE=JPEG:AAAA") && raw.includes("EMAIL;TYPE=WORK:anna@example.com")
+      && raw.includes("NICKNAME:Annie") && raw.includes("CATEGORIES:team-a\\,alpha,testers") && raw.includes("IMPP;TYPE=HOME:xmpp:anna@example.com"));
 
     // 7b empty/null removes the properties
     const upd2 = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd.data.etag, note: "", url: null, addresses: [], bday: "" });
@@ -188,8 +204,25 @@ async function main() {
       && upd2.data.addresses?.length === 0 && upd2.data.bday === null && upd2.data.title === "Senior Researcher"
       && !raw2.includes("NOTE:") && !raw2.includes("URL:") && !/\bADR[;:]/.test(raw2) && !raw2.includes("BDAY:") && raw2.includes("TITLE:Senior Researcher"));
 
+    // 7c nicknames/categories/impps round trip: set (incl escaped comma), then remove with []
+    const upd3 = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd2.data.etag,
+      nicknames: ["Annie"], categories: ["new-cat"], impps: [{ value: "sip:anna@example.org", type: "work" }] });
+    const raw3a = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
+    check("update sets nicknames/categories/impps", !upd3.isError
+      && upd3.data.nicknames?.length === 1 && upd3.data.nicknames?.[0] === "Annie"
+      && upd3.data.categories?.[0] === "new-cat" && upd3.data.impps?.[0]?.value === "sip:anna@example.org"
+      && upd3.data.impps?.[0]?.type === "work"
+      && raw3a.includes("NICKNAME:Annie") && raw3a.includes("CATEGORIES:new-cat")
+      && raw3a.includes("IMPP;TYPE=WORK:sip:anna@example.org"), raw3a.split("\r\n").filter((l) => /NICKNAME|CATEGORIES|^IMPP/.test(l)).join("|"));
+    const upd4 = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd3.data.etag, nicknames: [], categories: [], impps: [] });
+    const raw3b = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
+    check("empty arrays remove nicknames/categories/impps", !upd4.isError && upd4.data.nicknames?.length === 0
+      && upd4.data.categories?.length === 0 && upd4.data.impps?.length === 0 && upd4.data.title === "Senior Researcher"
+      && !raw3b.includes("NICKNAME:") && !raw3b.includes("CATEGORIES:") && !/\bIMPP[;:]/.test(raw3b)
+      && raw3b.includes("TITLE:Senior Researcher"));
+
     // 7b rename keeps FN and N in sync
-    const ren = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd2.data.etag, fullName: "Anna Schmidt" });
+    const ren = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd4.data.etag, fullName: "Anna Schmidt" });
     const raw3 = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
     show("renamed", ren.data);
     check("rename updates FN and N together",
