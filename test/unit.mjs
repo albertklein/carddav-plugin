@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import "./parse-multistatus-no-200.unit.mjs";
 // Unit tests for the pure vCard/Contact functions (no network).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";

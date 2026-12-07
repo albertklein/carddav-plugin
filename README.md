@@ -114,7 +114,8 @@ server/                      MCP server source
 skills/carddav-contacts/     skill: which tool to use, safety rules
 test/e2e.mjs                 end-to-end test against a local Radicale
 test/e2e-remote.mjs          same CRUD steps against a real server (env credentials)
-test/unit.mjs                unit tests for vCard/Contact functions
+test/unit.mjs                unit tests for vCard/Contact functions (also runs the parseMultistatus no-200 tests)
+test/parse-multistatus-no-200.unit.mjs  parseMultistatus ignores non-200 propstats, no body fallback (fake XML)
 ```
 
 ## Test
