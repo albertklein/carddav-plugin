@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "carddav-contacts",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "List, search, create, update and delete contacts on any CardDAV server (Nextcloud, iCloud, Fastmail, Radicale, Baikal, SOGo...).",
   "author": {
     "name": "Albert Klein"

@@ -104,9 +104,11 @@ Search downloads the address book and filters it locally, so it may be slow on v
 ## Layout
 
 ```
+CHANGELOG.md                 changelog (one entry per release)
 .cursor-plugin/plugin.json   Cursor Plugin manifest (name, variables schema)
 .cursor-plugin/marketplace.json  Optional team marketplace catalog (plugin at repo root)
-plugin.json                  Agent Plugins manifest
+plugin.json                  Agent Plugins manifest (version must match package.json)
+server/version.mjs           version source: reads package.json (MCP serverInfo + User-Agent)
 mcp.json                     stdio MCP server: node server/index.mjs  (cwd: ${CURSOR_PLUGIN_ROOT})
 server/                      MCP server source
 skills/carddav-contacts/     skill: which tool to use, safety rules
@@ -125,6 +127,20 @@ CARDDAV_URL=... CARDDAV_USERNAME=... CARDDAV_PASSWORD=... node test/e2e-remote.m
 ```
 
 CI ([`ci.yml`](.github/workflows/ci.yml)) runs `npm test` and `npm run test:e2e` against a throwaway local Radicale on `main` and pull requests. It never uses remote credentials or `test/e2e-remote.mjs`.
+
+## Release
+
+`package.json` is the single version source. `server/version.mjs` reads it at
+startup, so the MCP `serverInfo` version and the HTTP `User-Agent` follow it
+automatically (no code changes needed for a version bump).
+
+To cut a release, in one commit:
+
+1. Bump `version` in `package.json` (and `package-lock.json` via `npm install --package-lock-only`).
+2. Set the same version in `plugin.json`, `.cursor-plugin/plugin.json`, and `metadata.version` in `.cursor-plugin/marketplace.json`.
+3. Add a `CHANGELOG.md` entry.
+4. Run `node test/unit.mjs` and `node test/e2e.mjs` (the suites assert the server reports the `package.json` version).
+5. Tag (`git tag vX.Y.Z`), push the tag, and publish the GitHub Release.
 
 ## License
 

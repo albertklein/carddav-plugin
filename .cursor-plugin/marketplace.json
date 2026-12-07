@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "CardDAV Contacts plugin for Cursor (list, search, create, update, and delete contacts).",
-    "version": "0.1.0"
+    "version": "1.0.0"
   },
   "plugins": [
     {

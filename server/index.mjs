@@ -3,8 +3,9 @@
 import { createInterface } from "node:readline";
 import { CardDavClient, CardDavError } from "./dav.mjs";
 import { TOOLS, createHandlers, callTool } from "./tools.mjs";
+import { VERSION } from "./version.mjs";
 
-const SERVER_INFO = { name: "carddav", version: "0.1.0" };
+const SERVER_INFO = { name: "carddav", version: VERSION };
 const SUPPORTED_PROTOCOLS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
 function loadConfig(env = process.env) {

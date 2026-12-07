@@ -1,7 +1,7 @@
 {
   "name": "carddav-contacts",
   "displayName": "CardDAV Contacts",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "List, search, create, update and delete contacts on any CardDAV server (Nextcloud, iCloud, Fastmail, Radicale, Baikal, SOGo...).",
   "author": {
     "name": "Albert Klein"

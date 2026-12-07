@@ -3,7 +3,7 @@
 // seeds two address books + one vCard, and drives the MCP server over stdio (JSON-RPC 2.0).
 // Usage: node test/e2e.mjs [--radicale /path/to/radicale] [--keep]
 import { spawn, spawnSync } from "node:child_process";
-import { mkdtempSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, mkdirSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -11,6 +11,7 @@ import { randomBytes } from "node:crypto";
 import net from "node:net";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
+const PKG_VERSION = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).version;
 const arg = (k) => { const i = process.argv.indexOf(k); return i > 0 ? process.argv[i + 1] : undefined; };
 const KEEP = process.argv.includes("--keep");
 const RADICALE = arg("--radicale") ?? join(ROOT, ".venv-radicale/bin/radicale");
@@ -99,7 +100,7 @@ async function main() {
     // 1 initialize
     const init = await mcp.rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "e2e", version: "0" } });
     mcp.notify("notifications/initialized");
-    check("initialize", init.result?.serverInfo?.name === "carddav" && init.result?.protocolVersion === "2025-06-18", `protocol ${init.result?.protocolVersion}`);
+    check("initialize", init.result?.serverInfo?.name === "carddav" && init.result?.protocolVersion === "2025-06-18" && init.result?.serverInfo?.version === PKG_VERSION, `protocol ${init.result?.protocolVersion}, version ${init.result?.serverInfo?.version}`);
 
     // 2 tools/list
     const tl = await mcp.rpc("tools/list");
