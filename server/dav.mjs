@@ -249,10 +249,14 @@ export function parseMultistatus(xml) {
     const body = m[1];
     const href = tagText(body, "href");
     // Only inspect props with a 200 propstat when propstats exist.
-    const okProps = [...body.matchAll(/<(?:[\w.-]+:)?propstat\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?propstat>/gi)]
-      .filter((p) => !/HTTP\/\d(?:\.\d)?\s+(?!2\d\d)/.test(tagText(p[1], "status") ?? "HTTP/1.1 200 OK"))
-      .map((p) => p[1])
-      .join("\n") || body;
+    // A response with propstats but no 200 yields empty props (missing), never the full body.
+    const propstats = [...body.matchAll(/<(?:[\w.-]+:)?propstat\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?propstat>/gi)];
+    const okProps = propstats.length
+      ? propstats
+        .filter((p) => !/HTTP\/\d(?:\.\d)?\s+(?!2\d\d)/.test(tagText(p[1], "status") ?? "HTTP/1.1 200 OK"))
+        .map((p) => p[1])
+        .join("\n")
+      : body;
     const resourcetype = tagInner(okProps, "resourcetype") ?? "";
     const principalBlock = tagInner(okProps, "current-user-principal");
     const homeBlock = tagInner(okProps, "addressbook-home-set");

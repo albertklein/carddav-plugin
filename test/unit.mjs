@@ -79,3 +79,4 @@ t("version matches package.json; User-Agent derives from it", () => {
 });
 
 console.log(`\n${n}/${n} passed`);
+import "./parse-multistatus-no-200.unit.mjs";
