@@ -151,8 +151,13 @@ export class CardDavClient {
   /** List all contact resources in a book via REPORT addressbook-query (all vcards). */
   async queryAll(book) {
     const body = `<?xml version="1.0" encoding="utf-8"?>\n<c:addressbook-query xmlns:d="${NS.d}" xmlns:c="${NS.c}"><d:prop><d:getetag/><c:address-data/></d:prop><c:filter/></c:addressbook-query>`;
-    const r = await this.request("REPORT", new URL(book.href), { headers: { Depth: "1", "Content-Type": "application/xml; charset=utf-8" }, body });
-    if (r.status === 207) return parseMultistatus(r.text).filter((x) => x.addressData).map((x) => resourceFrom(x, book));
+    let r = null;
+    try {
+      r = await this.request("REPORT", new URL(book.href), { headers: { Depth: "1", "Content-Type": "application/xml; charset=utf-8" }, body });
+    } catch (e) {
+      if (e?.status !== 405 && e?.status !== 501) throw e;
+    }
+    if (r?.status === 207) return parseMultistatus(r.text).filter((x) => x.addressData).map((x) => resourceFrom(x, book));
     // Fallback: Depth 1 PROPFIND for hrefs, then addressbook-multiget.
     const p = await this.propfind(new URL(book.href), "<d:getetag/><d:resourcetype/>", "1");
     const hrefs = p.responses.filter((x) => !x.isAddressBook && /\.vcf$/i.test(x.href)).map((x) => x.href);

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { parseVCard, serializeVCard } from "../server/vcard.mjs";
 import { toContact, buildVCard, patchVCard, matches } from "../server/contact.mjs";
 import { VERSION, USER_AGENT } from "../server/version.mjs";
+import { CardDavClient, CardDavError } from "../server/dav.mjs";
 
 let n = 0;
 const t = (name, fn) => { fn(); n++; console.log(`PASS  ${name}`); };
@@ -78,5 +79,69 @@ t("version matches package.json; User-Agent derives from it", () => {
   assert.equal(VERSION, pkg.version);
   assert.equal(USER_AGENT, `carddav-plugin/${pkg.version}`);
 });
+
+const VCARD_A = "BEGIN:VCARD\nVERSION:3.0\nUID:a1\nFN:Alice\nEND:VCARD";
+const PROPFIND_XML = `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/book/a.vcf</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`;
+const MULTIGET_XML = `<d:multistatus xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:response><d:href>/book/a.vcf</d:href><d:propstat><d:prop><d:getetag>"e1"</d:getetag><c:address-data>${VCARD_A}</c:address-data></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>`;
+const stubHeaders = { get: () => null };
+// Simulates a server whose addressbook-query REPORT fails with `queryStatus`
+// (or returns non-207 `queryStatus` 200) while PROPFIND + multiget succeed.
+function fallbackFetch(queryStatus, seen) {
+  return async (url, { method, body }) => {
+    seen.push(method);
+    if (method === "REPORT" && String(body).includes("addressbook-query"))
+      return { status: queryStatus, headers: stubHeaders, text: async () => "" };
+    if (method === "PROPFIND") return { status: 207, headers: stubHeaders, text: async () => PROPFIND_XML };
+    if (method === "REPORT" && String(body).includes("addressbook-multiget"))
+      return { status: 207, headers: stubHeaders, text: async () => MULTIGET_XML };
+    throw new Error(`unexpected ${method}`);
+  };
+}
+const bookClient = (fetchImpl) => new CardDavClient({ url: "http://x/", username: "u", password: "p", fetchImpl });
+const BOOK = { href: "http://x/book/" };
+
+const deferred = [];
+const ta = (name, fn) => { deferred.push([name, fn]); };
+
+ta("queryAll falls back to PROPFIND + multiget on REPORT 405", async () => {
+  const seen = [];
+  const out = await bookClient(fallbackFetch(405, seen)).queryAll(BOOK);
+  assert.equal(out.length, 1);
+  assert.equal(out[0].href, "http://x/book/a.vcf");
+  assert.ok(out[0].vcard.includes("UID:a1"));
+  assert.ok(seen.includes("PROPFIND"));
+});
+
+ta("queryAll falls back to PROPFIND + multiget on REPORT 501", async () => {
+  const seen = [];
+  const out = await bookClient(fallbackFetch(501, seen)).queryAll(BOOK);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].vcard.includes("UID:a1"));
+  assert.ok(seen.includes("PROPFIND"));
+});
+
+ta("queryAll keeps the non-207 success fallback (REPORT 200 -> PROPFIND + multiget)", async () => {
+  const seen = [];
+  const out = await bookClient(fallbackFetch(200, seen)).queryAll(BOOK);
+  assert.equal(out.length, 1);
+  assert.ok(out[0].vcard.includes("UID:a1"));
+  assert.ok(seen.includes("PROPFIND"));
+});
+
+ta("queryAll surfaces non-fallback REPORT errors (403) without PROPFIND", async () => {
+  const seen = [];
+  await assert.rejects(() => bookClient(fallbackFetch(403, seen)).queryAll(BOOK),
+    (e) => e instanceof CardDavError && e.status === 403);
+  assert.ok(!seen.includes("PROPFIND"));
+});
+
+ta("queryAll surfaces non-fallback REPORT errors (500) without PROPFIND", async () => {
+  const seen = [];
+  await assert.rejects(() => bookClient(fallbackFetch(500, seen)).queryAll(BOOK),
+    (e) => e instanceof CardDavError && e.status === 500);
+  assert.ok(!seen.includes("PROPFIND"));
+});
+
+for (const [name, fn] of deferred) { await fn(); n++; console.log(`PASS  ${name}`); }
 
 console.log(`\n${n}/${n} passed`);
