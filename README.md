@@ -124,6 +124,8 @@ node test/e2e.mjs          # starts a throwaway Radicale with a random test pass
 CARDDAV_URL=... CARDDAV_USERNAME=... CARDDAV_PASSWORD=... node test/e2e-remote.mjs
 ```
 
+CI ([`ci.yml`](.github/workflows/ci.yml)) runs `npm test` and `npm run test:e2e` against a throwaway local Radicale on `main` and pull requests. It never uses remote credentials or `test/e2e-remote.mjs`.
+
 ## License
 
 MIT, copyright Albert Klein. See [LICENSE](LICENSE).
