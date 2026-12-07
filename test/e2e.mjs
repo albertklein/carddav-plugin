@@ -87,9 +87,10 @@ async function main() {
         body: `<?xml version="1.0"?><d:mkcol xmlns:d="DAV:" xmlns:c="urn:ietf:params:xml:ns:carddav"><d:set><d:prop><d:resourcetype><d:collection/><c:addressbook/></d:resourcetype><d:displayname>${ab}</d:displayname></d:prop></d:set></d:mkcol>` });
       if (r.status !== 201) throw new Error(`MKCOL ${ab} -> ${r.status}`);
     }
-    // Seeded vCard 3.0 with properties outside the Contact shape (ADR, NOTE, X-CUSTOM, PHOTO) and a folded line.
+    // Seeded vCard 3.0 with structured fields (ADR, BDAY, NOTE, TITLE, URL) plus unknown ones (X-CUSTOM, PHOTO) and a folded line.
     const seed = ["BEGIN:VCARD", "VERSION:3.0", "UID:seed-anna", "FN:Anna Müller", "N:Müller;Anna;;;", "EMAIL;TYPE=WORK:anna@example.com",
-      "TEL;TYPE=CELL:+49 170 1234567", "ADR;TYPE=HOME:;;Hauptstr. 1;Berlin;;10115;Germany", "NOTE:Seeded note\\, with comma and a very long",
+      "TEL;TYPE=CELL:+49 170 1234567", "BDAY:1984-07-03", "TITLE:Researcher", "URL:https://anna.example/",
+      "ADR;TYPE=HOME:;;Hauptstr. 1;Berlin;;10115;Germany", "NOTE:Seeded note\\, with comma and a very long",
       "  continuation that was folded", "X-CUSTOM:keep-me", "PHOTO;ENCODING=b;TYPE=JPEG:AAAA", "END:VCARD", ""].join("\r\n");
     const s = await fetch(`${base}/${USER}/contacts/seed-anna.vcf`, { method: "PUT", headers: { Authorization: auth, "Content-Type": "text/vcard" }, body: seed });
     if (s.status !== 201) throw new Error(`seed PUT -> ${s.status}`);
@@ -123,36 +124,69 @@ async function main() {
 
     // 4 create
     const created = await mcp.call("carddav_create_contact", { addressBook: `${base}/${USER}/work/`, fullName: "Bob Smith",
-      emails: [{ value: "bob@example.com", type: "work" }], phones: [{ value: "+1 555 0100", type: "cell" }], org: "Acme, Inc." });
+      emails: [{ value: "bob@example.com", type: "work" }], phones: [{ value: "+1 555 0100", type: "cell" }], org: "Acme, Inc.",
+      bday: "1991-02-03", addresses: [{ type: "home", street: "Elbchaussee 7", city: "Hamburg", postalCode: "22765", country: "Germany" }],
+      note: "Bob note alpha", title: "Designer", url: "https://bob.example/" });
     const bob = created.data;
     show("created", bob);
-    check("create contact (PUT If-None-Match: *)", !created.isError && bob?.uid && bob.fullName === "Bob Smith" && bob.emails[0].type === "work" && bob.org === "Acme, Inc." && bob.etag);
+    check("create contact (PUT If-None-Match: *)", !created.isError && bob?.uid && bob.fullName === "Bob Smith" && bob.emails[0].type === "work" && bob.org === "Acme, Inc." && bob.etag
+      && bob.bday === "1991-02-03" && bob.addresses?.length === 1 && bob.addresses[0].city === "Hamburg" && bob.addresses[0].type === "home"
+      && bob.note === "Bob note alpha" && bob.title === "Designer" && bob.url === "https://bob.example/");
 
     // 5 get
     const got = await mcp.call("carddav_get_contact", { href: bob.href });
-    check("get contact (+ raw vcard)", !got.isError && got.data.uid === bob.uid && got.data.etag === bob.etag && /^BEGIN:VCARD/.test(got.data.vcard));
+    check("get contact (+ raw vcard)", !got.isError && got.data.uid === bob.uid && got.data.etag === bob.etag && /^BEGIN:VCARD/.test(got.data.vcard)
+      && got.data.bday === "1991-02-03" && got.data.addresses?.[0]?.street === "Elbchaussee 7" && got.data.note === "Bob note alpha"
+      && got.data.title === "Designer" && got.data.url === "https://bob.example/"
+      && /BDAY:1991-02-03/.test(got.data.vcard) && /ADR;TYPE=HOME:;;Elbchaussee 7;Hamburg;;22765;Germany/.test(got.data.vcard));
 
     // 6 list + search
     const all = await mcp.call("carddav_list_contacts");
     check("list contacts (all books)", all.data?.count === 2, `count=${all.data?.count}`);
+    check("list returns structured fields", all.data?.contacts?.every((c) => Array.isArray(c.addresses) && "bday" in c && "note" in c && "title" in c && "url" in c));
     const byName = await mcp.call("carddav_list_contacts", { query: "müller" });
     const byEmail = await mcp.call("carddav_list_contacts", { query: "BOB@example" });
     const byPhone = await mcp.call("carddav_list_contacts", { query: "555 0100" });
+    const byNote = await mcp.call("carddav_list_contacts", { query: "seeded note" });
+    const byTitle = await mcp.call("carddav_list_contacts", { query: "researcher" });
+    const byTitleBob = await mcp.call("carddav_list_contacts", { query: "designer" });
+    const byUrl = await mcp.call("carddav_list_contacts", { query: "anna.example" });
+    const byAddr = await mcp.call("carddav_list_contacts", { query: "10115" });
+    const byBday = await mcp.call("carddav_list_contacts", { query: "1984" });
     const none = await mcp.call("carddav_list_contacts", { query: "zzz-no-match" });
     check("search by name (case-insensitive, umlaut)", byName.data?.count === 1 && byName.data.contacts[0].uid === "seed-anna");
     check("search by email", byEmail.data?.count === 1 && byEmail.data.contacts[0].uid === bob.uid);
     check("search by phone (digits-insensitive)", byPhone.data?.count === 1 && byPhone.data.contacts[0].uid === bob.uid);
+    check("search by note", byNote.data?.count === 1 && byNote.data.contacts[0].uid === "seed-anna");
+    check("search by title", byTitle.data?.count === 1 && byTitle.data.contacts[0].uid === "seed-anna"
+      && byTitleBob.data?.count === 1 && byTitleBob.data.contacts[0].uid === bob.uid);
+    check("search by url", byUrl.data?.count === 1 && byUrl.data.contacts[0].uid === "seed-anna");
+    check("search by address text", byAddr.data?.count === 1 && byAddr.data.contacts[0].uid === "seed-anna");
+    check("search by birthday", byBday.data?.count === 1 && byBday.data.contacts[0].uid === "seed-anna");
     check("search with no match -> empty", none.data?.count === 0);
 
-    // 7 update with etag, preserving unknown vCard properties
+    // 7 update with etag: set title + replace addresses, keep BDAY/URL/NOTE/X-CUSTOM/PHOTO
     const seedHref = `${base}/${USER}/contacts/seed-anna.vcf`;
     const before = await mcp.call("carddav_get_contact", { href: seedHref });
-    const upd = await mcp.call("carddav_update_contact", { href: seedHref, etag: before.data.etag, phones: [{ value: "+49 30 999", type: "work" }], org: "Müller GmbH" });
+    check("seed exposes structured fields", before.data?.bday === "1984-07-03" && before.data?.title === "Researcher"
+      && before.data?.url === "https://anna.example/" && before.data?.addresses?.[0]?.city === "Berlin");
+    const upd = await mcp.call("carddav_update_contact", { href: seedHref, etag: before.data.etag, phones: [{ value: "+49 30 999", type: "work" }], org: "Müller GmbH",
+      title: "Senior Researcher", addresses: [{ type: "work", street: "Neue Str. 5", city: "Hamburg", postalCode: "20354", country: "Germany" }] });
     const raw = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
     show("updated", upd.data);
-    check("update contact with correct etag (PUT If-Match)", !upd.isError && upd.data.etag !== before.data.etag && upd.data.phones[0].value === "+49 30 999" && upd.data.org === "Müller GmbH", `etag ${before.data.etag?.slice(0, 10)}… -> ${upd.data?.etag?.slice(0, 10)}…`);
-    check("update preserves unknown properties (ADR, NOTE folded, X-CUSTOM, PHOTO)",
-      raw.includes("ADR;TYPE=HOME:;;Hauptstr. 1;Berlin;;10115;Germany") && raw.includes("NOTE:Seeded note\\, with comma and a very long continuation that was folded") && raw.includes("X-CUSTOM:keep-me") && raw.includes("PHOTO;ENCODING=b;TYPE=JPEG:AAAA") && raw.includes("EMAIL;TYPE=WORK:anna@example.com"));
+    check("update contact with correct etag (PUT If-Match)", !upd.isError && upd.data.etag !== before.data.etag && upd.data.phones[0].value === "+49 30 999" && upd.data.org === "Müller GmbH"
+      && upd.data.title === "Senior Researcher" && upd.data.addresses?.length === 1 && upd.data.addresses[0].city === "Hamburg", `etag ${before.data.etag?.slice(0, 10)}… -> ${upd.data?.etag?.slice(0, 10)}…`);
+    check("update sets title/addresses, preserves untouched properties (BDAY, URL, NOTE folded, X-CUSTOM, PHOTO)",
+      raw.includes("ADR;TYPE=WORK:;;Neue Str. 5;Hamburg;;20354;Germany") && raw.includes("TITLE:Senior Researcher")
+      && raw.includes("BDAY:1984-07-03") && raw.includes("URL:https://anna.example/")
+      && raw.includes("NOTE:Seeded note\\, with comma and a very long continuation that was folded") && raw.includes("X-CUSTOM:keep-me") && raw.includes("PHOTO;ENCODING=b;TYPE=JPEG:AAAA") && raw.includes("EMAIL;TYPE=WORK:anna@example.com"));
+
+    // 7b empty/null removes the properties
+    const upd2 = await mcp.call("carddav_update_contact", { href: seedHref, etag: upd.data.etag, note: "", url: null, addresses: [], bday: "" });
+    const raw2 = (await fetch(seedHref, { headers: { Authorization: auth } }).then((r) => r.text()));
+    check("empty/null removes note/url/addresses/bday", !upd2.isError && upd2.data.note === null && upd2.data.url === null
+      && upd2.data.addresses?.length === 0 && upd2.data.bday === null && upd2.data.title === "Senior Researcher"
+      && !raw2.includes("NOTE:") && !raw2.includes("URL:") && !/\bADR[;:]/.test(raw2) && !raw2.includes("BDAY:") && raw2.includes("TITLE:Senior Researcher"));
 
     // 8 stale etag -> 412
     const stale = await mcp.call("carddav_update_contact", { href: seedHref, etag: before.data.etag, org: "Should Not Apply" });

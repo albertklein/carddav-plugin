@@ -15,8 +15,28 @@ const typedList = (what) => ({
   },
 });
 const bookArg = str("Address book href from carddav_list_address_books. Optional when the server has exactly one address book.");
+const nullableStr = (description) => ({ type: ["string", "null"], description });
+const addressList = (verb) => ({
+  type: "array",
+  description: `${verb} list of postal addresses. Each item is { type?, street?, city?, region?, postalCode?, country?, poBox?, extended? } (type e.g. "home", "work"). [] removes all addresses.`,
+  items: {
+    type: "object",
+    properties: {
+      type: { type: "string", description: "Address type, e.g. home, work." },
+      street: { type: "string" }, city: { type: "string" }, region: { type: "string" },
+      postalCode: { type: "string" }, country: { type: "string" },
+      poBox: { type: "string", description: "PO box component (preserved on round-trips)." },
+      extended: { type: "string", description: "Extended address component (preserved on round-trips)." },
+    },
+    additionalProperties: false,
+  },
+});
+const bdayArg = str("Birthday (BDAY value, e.g. 1990-04-15).");
+const noteArg = str("Note (NOTE).");
+const titleArg = str("Job title (TITLE).");
+const urlArg = str("Homepage or profile URL (URL).");
 const contactShape =
-  "Contact = { uid, fullName, emails: [{value, type?}], phones: [{value, type?}], org, etag, href }";
+  "Contact = { uid, fullName, emails: [{value, type?}], phones: [{value, type?}], org, bday, addresses: [{type?, street?, city?, region?, postalCode?, country?, poBox?, extended?}], note, title, url, etag, href }";
 
 export const TOOLS = [
   {
@@ -27,10 +47,10 @@ export const TOOLS = [
   },
   {
     name: "carddav_list_contacts",
-    description: `List contacts in an address book, optionally filtered by a query that matches name, org, email or phone. Returns ${contactShape}.`,
+    description: `List contacts in an address book, optionally filtered by a query that matches name, org, email, phone, address, note, title, url or birthday. Returns ${contactShape}.`,
     inputSchema: {
       type: "object",
-      properties: { addressBook: bookArg, query: str("Optional search text (name, email, phone or org)."), limit: { type: "integer", minimum: 1, description: "Max contacts to return (default 100)." } },
+      properties: { addressBook: bookArg, query: str("Optional search text (name, email, phone, org, address, note, title, url or birthday)."), limit: { type: "integer", minimum: 1, description: "Max contacts to return (default 100)." } },
       additionalProperties: false,
     },
     annotations: { readOnlyHint: true },
@@ -46,7 +66,10 @@ export const TOOLS = [
     description: `Create a new contact (never overwrites an existing one). Returns the created ${contactShape}.`,
     inputSchema: {
       type: "object",
-      properties: { addressBook: bookArg, fullName: str("Display name (FN)."), emails: typedList("email addresses"), phones: typedList("phone numbers"), org: str("Organization") },
+      properties: {
+        addressBook: bookArg, fullName: str("Display name (FN)."), emails: typedList("email addresses"), phones: typedList("phone numbers"), org: str("Organization"),
+        bday: bdayArg, addresses: addressList("Full replacement"), note: noteArg, title: titleArg, url: urlArg,
+      },
       required: ["fullName"],
       additionalProperties: false,
     },
@@ -64,6 +87,11 @@ export const TOOLS = [
         emails: typedList("email addresses"),
         phones: typedList("phone numbers"),
         org: { type: ["string", "null"], description: "New organization; null or \"\" removes it." },
+        bday: nullableStr("New birthday; null or \"\" removes it."),
+        addresses: addressList("Full replacement"),
+        note: nullableStr("New note; null or \"\" removes it."),
+        title: nullableStr("New job title; null or \"\" removes it."),
+        url: nullableStr("New URL; null or \"\" removes it."),
       },
       required: ["href"],
       additionalProperties: false,
@@ -97,6 +125,22 @@ function checkArgs(tool, args) {
     if (v === undefined) continue;
     const p = schema.properties[k];
     const types = [].concat(p.type);
+    if (k === "addresses") {
+      if (!Array.isArray(v)) throw invalid('"addresses" must be an array');
+      const fields = ["type", "street", "city", "region", "postalCode", "country", "poBox", "extended"];
+      args[k] = v.map((e, i) => {
+        if (!e || typeof e !== "object" || Array.isArray(e)) throw invalid(`"addresses[${i}]" must be an object`);
+        for (const key of Object.keys(e)) if (!fields.includes(key)) throw invalid(`unknown address field "${key}"`);
+        const out = {};
+        for (const key of fields) {
+          if (e[key] === undefined) continue;
+          if (typeof e[key] !== "string") throw invalid(`"addresses[${i}].${key}" must be a string`);
+          out[key] = e[key];
+        }
+        return out;
+      });
+      continue;
+    }
     if (types.includes("array")) {
       if (!Array.isArray(v)) throw invalid(`"${k}" must be an array`);
       args[k] = v.map((e, i) => {
@@ -146,8 +190,8 @@ export function createHandlers(client) {
     },
 
     async carddav_update_contact({ href, etag, ...input }) {
-      if (!["fullName", "emails", "phones", "org"].some((k) => input[k] !== undefined)) {
-        throw invalid("nothing to update; pass at least one of fullName, emails, phones, org");
+      if (!["fullName", "emails", "phones", "org", "bday", "addresses", "note", "title", "url"].some((k) => input[k] !== undefined)) {
+        throw invalid("nothing to update; pass at least one of fullName, emails, phones, org, bday, addresses, note, title, url");
       }
       const current = await client.get(href);
       const text = patchVCard(current.vcard, input);
