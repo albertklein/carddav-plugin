@@ -197,8 +197,6 @@ await asyncT("issue #5: update without any etag sends no If-Match guard (undefin
   assert.equal(seen.etag, undefined);
 });
 
-import { CardDavClient } from "../server/dav.mjs";
-
 // Real omitted-etag coverage through CardDavClient with a fake fetch:
 // asserts the PUT wire request carries If-Match equal to the freshly read
 // ETag when etag is omitted, omits it when the server provides none, and
