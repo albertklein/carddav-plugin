@@ -1,5 +1,7 @@
 // Contact domain model: mapping between vCard text and
-// Contact = { uid, fullName, emails: [{value,type?}], phones: [{value,type?}], org, etag, href }
+// Contact = { uid, fullName, emails: [{value,type?}], phones: [{value,type?}], org,
+//   bday, addresses: [{type?,street?,city?,region?,postalCode?,country?,poBox?,extended?}],
+//   note, title, url, etag, href }
 import { randomUUID } from "node:crypto";
 import { parseVCard, serializeVCard, unescapeText, escapeText, getProp, getTypes, setProp } from "./vcard.mjs";
 
@@ -13,6 +15,12 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
     fullName = [given, middle, family].filter(Boolean).join(" ");
   }
   const org = getProp(card, "ORG");
+  const single = (name, { text = true } = {}) => {
+    const line = getProp(card, name);
+    if (!line) return null;
+    const v = text ? unescapeText(line.value).trim() : line.value.trim();
+    return v || null;
+  };
   const contact = {
     uid: getProp(card, "UID")?.value.trim() ?? null,
     fullName,
@@ -23,6 +31,11 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
       return t;
     }),
     org: org ? splitComponents(org.value).map((p) => unescapeText(p).trim()).filter(Boolean).join(", ") || null : null,
+    bday: single("BDAY", { text: false }),
+    addresses: card.lines.filter((l) => l.name === "ADR").map(adrValue),
+    note: single("NOTE"),
+    title: single("TITLE"),
+    url: single("URL", { text: false }),
     etag: etag ?? null,
     href,
   };
@@ -41,7 +54,35 @@ function typedValue(line) {
   return type ? { value, type } : { value };
 }
 
-/** Build a new vCard 3.0 for create. input: { fullName, emails?, phones?, org? } */
+// ADR value: POBox;Extended;Street;City;Region;Postal;Country. Empty components are
+// omitted from the object; poBox/extended are kept so a read-modify-write round-trips them.
+function adrValue(line) {
+  const comps = splitComponents(line.value).map((p) => unescapeText(p).trim());
+  while (comps.length < 7) comps.push("");
+  const [poBox, extended, street, city, region, postalCode, country] = comps;
+  const addr = {};
+  const type = getTypes(line)[0];
+  if (type) addr.type = type;
+  if (poBox) addr.poBox = poBox;
+  if (extended) addr.extended = extended;
+  if (street) addr.street = street;
+  if (city) addr.city = city;
+  if (region) addr.region = region;
+  if (postalCode) addr.postalCode = postalCode;
+  if (country) addr.country = country;
+  return addr;
+}
+
+function serializeAdr(e) {
+  return [e.poBox, e.extended, e.street, e.city, e.region, e.postalCode, e.country]
+    .map((c) => escapeText(String(c ?? "")))
+    .join(";");
+}
+
+const hasAdrContent = (e) => ["poBox", "extended", "street", "city", "region", "postalCode", "country"]
+  .some((k) => String(e[k] ?? "").trim() !== "");
+
+/** Build a new vCard 3.0 for create. input: { fullName, emails?, phones?, org?, bday?, addresses?, note?, title?, url? } */
 export function buildVCard(input, uid = randomUUID()) {
   const card = { version: "3.0", lines: [] };
   setProp(card, "VERSION", "3.0");
@@ -53,8 +94,10 @@ export function buildVCard(input, uid = randomUUID()) {
 
 /**
  * Patch an existing vCard. Only provided fields change; every other property
- * (addresses, notes, photos, X-* ...) is kept byte-for-byte as parsed.
+ * (photos, X-* ...) is kept byte-for-byte as parsed.
  * A provided array replaces all EMAIL/TEL lines; [] removes them. org: null/"" removes ORG.
+ * Same convention for the new fields: bday/note/title/url null/"" removes the
+ * property; addresses: [] removes all ADR lines.
  */
 export function patchVCard(existingText, input) {
   const card = parseVCard(existingText);
@@ -81,6 +124,48 @@ function applyFields(card, input, isNew) {
     if (input.org === null || input.org === "") card.lines = card.lines.filter((l) => l.name !== "ORG");
     else setProp(card, "ORG", escapeText(input.org));
   }
+  if (input.bday !== undefined) setSingle(card, "BDAY", input.bday, false);
+  if (input.note !== undefined) setSingle(card, "NOTE", input.note, true);
+  if (input.title !== undefined) setSingle(card, "TITLE", input.title, true);
+  if (input.url !== undefined) {
+    if (input.url === null || input.url === "") card.lines = card.lines.filter((l) => l.name !== "URL");
+    else {
+      // A contact exposes a single url; replace any existing URL lines with one.
+      const value = String(input.url).trim();
+      const first = card.lines.findIndex((l) => l.name === "URL");
+      card.lines = card.lines.filter((l) => l.name !== "URL");
+      card.lines.splice(first === -1 ? card.lines.length : first, 0, { group: null, name: "URL", params: [], value });
+    }
+  }
+  if (input.addresses !== undefined) replaceAdr(card, input.addresses);
+}
+
+// Set a single-occurrence property; null/"" removes it. text=true escapes TEXT values.
+function setSingle(card, name, input, text) {
+  if (input === null || input === "") {
+    card.lines = card.lines.filter((l) => l.name !== name);
+    return;
+  }
+  const value = text ? escapeText(String(input)) : String(input).trim();
+  if (!value) card.lines = card.lines.filter((l) => l.name !== name);
+  else setProp(card, name, value); // keeps existing params (e.g. BDAY VALUE=date)
+}
+
+function replaceAdr(card, entries) {
+  const old = card.lines.filter((l) => l.name === "ADR");
+  const first = card.lines.findIndex((l) => l.name === "ADR");
+  const fresh = entries.filter(hasAdrContent).map((e, i) => {
+    // Reuse the params/group of the matching existing line (same value, else same
+    // TYPE, else same position) so PREF, X-ABLABEL groups, ... survive a round-trip.
+    const prev = old.find((l) => l.value === serializeAdr(e))
+      ?? old.find((l) => (getTypes(l)[0] ?? "") === String(e.type ?? "").toLowerCase())
+      ?? old[i];
+    let params = prev ? prev.params : [];
+    if (e.type) params = [...params.filter(([k]) => k !== "TYPE"), ["TYPE", [String(e.type).toUpperCase()]]];
+    return { group: prev?.group ?? null, name: "ADR", params, value: serializeAdr(e) };
+  });
+  card.lines = card.lines.filter((l) => l.name !== "ADR");
+  card.lines.splice(first === -1 ? card.lines.length : first, 0, ...fresh);
 }
 
 function replaceMulti(card, name, entries, mapValue = (v) => v) {
@@ -99,12 +184,14 @@ function replaceMulti(card, name, entries, mapValue = (v) => v) {
 
 const digits = (s) => String(s).replace(/\D+/g, "");
 
-/** Client-side search matcher: case-insensitive substring on name/org/email, digits-only substring on phone. */
+/** Client-side search matcher: case-insensitive substring on name/org/email/note/title/url/bday/address text, digits-only substring on phone. */
 export function matches(contact, query) {
   if (!query || !query.trim()) return true;
   const q = query.trim().toLowerCase();
   const qd = digits(q);
-  if ([contact.fullName, contact.org ?? ""].some((s) => s.toLowerCase().includes(q))) return true;
+  const hay = [contact.fullName, contact.org ?? "", contact.note ?? "", contact.title ?? "", contact.url ?? "", contact.bday ?? "",
+    ...(contact.addresses ?? []).map((a) => [a.street, a.city, a.region, a.postalCode, a.country, a.poBox, a.extended].filter(Boolean).join(" "))];
+  if (hay.some((s) => s.toLowerCase().includes(q))) return true;
   if (contact.emails.some((e) => e.value.toLowerCase().includes(q))) return true;
   if (qd.length >= 3 && !/[a-z@]/i.test(q) && contact.phones.some((p) => digits(p.value).includes(qd))) return true;
   return false;

@@ -30,8 +30,61 @@ t("maps vCard to Contact shape with typed emails/phones", () => {
   const v = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u1\r\nFN:Jane Doe\r\nEMAIL;TYPE=HOME:j@example.com\r\nTEL;TYPE=CELL:+49 1\r\nORG:ACME;Sales\r\nEND:VCARD\r\n";
   assert.deepEqual(toContact({ href: "/x/u1.vcf", etag: '"e"', vcard: v }), {
     uid: "u1", fullName: "Jane Doe", emails: [{ value: "j@example.com", type: "home" }], phones: [{ value: "+49 1", type: "cell" }],
-    org: "ACME, Sales", etag: '"e"', href: "/x/u1.vcf",
+    org: "ACME, Sales", bday: null, addresses: [], note: null, title: null, url: null, etag: '"e"', href: "/x/u1.vcf",
   });
+});
+
+t("parses structured ADR, BDAY, NOTE, TITLE and URL", () => {
+  const v = ["BEGIN:VCARD", "VERSION:3.0", "UID:u9", "FN:Ann", "BDAY:1990-04-15",
+    "ADR;TYPE=HOME:PO 12;Ext A;Main 1;Town;Region;12345;Wonderland",
+    "ADR;TYPE=WORK:;;Office Rd;Capital;;;", "NOTE:line1\\nline2", "TITLE:Engineer", "URL:https://example.com/~ann",
+    "END:VCARD", ""].join("\r\n");
+  const c = toContact({ href: "/x", vcard: v });
+  assert.equal(c.bday, "1990-04-15");
+  assert.deepEqual(c.addresses, [
+    { type: "home", poBox: "PO 12", extended: "Ext A", street: "Main 1", city: "Town", region: "Region", postalCode: "12345", country: "Wonderland" },
+    { type: "work", street: "Office Rd", city: "Capital" },
+  ]);
+  assert.equal(c.note, "line1\nline2");
+  assert.equal(c.title, "Engineer");
+  assert.equal(c.url, "https://example.com/~ann");
+});
+
+t("buildVCard writes new fields and round-trips incl poBox/extended", () => {
+  const input = {
+    fullName: "Bob", bday: "1985-12-01",
+    addresses: [{ type: "work", poBox: "Box 5", extended: "Floor 2", street: "Main 1", city: "Berlin", postalCode: "10115", country: "Germany" }],
+    note: "hello, world; bye\nline2", title: "Dr.", url: "https://example.com/bob",
+  };
+  const { text } = buildVCard(input, "u10");
+  const c = toContact({ href: "/x", vcard: text });
+  assert.equal(c.bday, "1985-12-01");
+  assert.deepEqual(c.addresses, [{ type: "work", poBox: "Box 5", extended: "Floor 2", street: "Main 1", city: "Berlin", postalCode: "10115", country: "Germany" }]);
+  assert.equal(c.note, "hello, world; bye\nline2");
+  assert.equal(c.title, "Dr.");
+  assert.equal(c.url, "https://example.com/bob");
+});
+
+t("patchVCard sets and removes bday/addresses/note/title/url", () => {
+  const v = "BEGIN:VCARD\nVERSION:3.0\nUID:u\nFN:A\nEND:VCARD\n";
+  const out = patchVCard(v, { bday: "2000-01-02", note: "hi", title: "T", url: "https://x.example/", addresses: [{ type: "home", city: "Oslo" }] });
+  assert.ok(out.includes("BDAY:2000-01-02") && out.includes("NOTE:hi") && out.includes("TITLE:T") && out.includes("URL:https://x.example/"), out);
+  assert.ok(out.includes("ADR;TYPE=HOME:;;;Oslo;;;"), out);
+  const removed = patchVCard(out, { bday: null, note: "", title: null, url: "", addresses: [] });
+  assert.ok(!/BDAY:|NOTE:|TITLE:|URL:|\bADR[;:]/.test(removed), removed);
+});
+
+t("patchVCard preserves ADR poBox/extended and params when updating other fields", () => {
+  const v = ["BEGIN:VCARD", "VERSION:3.0", "UID:u11", "FN:Al", "ADR;TYPE=HOME;PREF=1:Box 1;Ext;Street;City;;123;Country",
+    "BDAY:1970-01-01", "NOTE:keep", "TITLE:keep", "URL:https://keep.example/", "END:VCARD", ""].join("\r\n");
+  const out = patchVCard(v, { org: "New" });
+  assert.ok(out.includes("ADR;TYPE=HOME;PREF=1:Box 1;Ext;Street;City;;123;Country"), out);
+  assert.ok(out.includes("BDAY:1970-01-01") && out.includes("NOTE:keep") && out.includes("TITLE:keep") && out.includes("URL:https://keep.example/"), out);
+  const c = toContact({ href: "/x", vcard: out });
+  assert.deepEqual(c.addresses, [{ type: "home", poBox: "Box 1", extended: "Ext", street: "Street", city: "City", postalCode: "123", country: "Country" }]);
+  // A read-modify-write round-trip keeps the full ADR value.
+  const out2 = patchVCard(out, { addresses: c.addresses, title: "New title" });
+  assert.ok(out2.includes(":Box 1;Ext;Street;City;;123;Country"), out2);
 });
 
 t("falls back to N when FN is missing; vCard 4 tel: URI", () => {
@@ -143,6 +196,17 @@ ta("queryAll surfaces non-fallback REPORT errors (500) without PROPFIND", async 
 });
 
 for (const [name, fn] of deferred) { await fn(); n++; console.log(`PASS  ${name}`); }
+
+t("search matches note/title/url/address text/bday", () => {
+  const c = {
+    fullName: "Ann", org: "", emails: [], phones: [], note: "Met at Conf 2024", title: "Engineer",
+    url: "https://example.com/ann", bday: "1990-04-15",
+    addresses: [{ type: "home", street: "Hauptstr. 1", city: "Berlin", postalCode: "10115", country: "Germany" }],
+  };
+  assert.ok(matches(c, "conf 2024") && matches(c, "ENGINEER") && matches(c, "example.com/ann"));
+  assert.ok(matches(c, "hauptstr") && matches(c, "10115") && matches(c, "germany") && matches(c, "1990"));
+  assert.ok(!matches(c, "zzz-no-match"));
+});
 
 console.log(`\n${n}/${n} passed`);
 

@@ -71,7 +71,7 @@ Once the MCP server is running, the agent can use these tools:
 | Tool | What it does |
 | --- | --- |
 | `carddav_list_address_books` | Discover and list address books |
-| `carddav_list_contacts` | List contacts, optionally filtered by `query` (name, org, email, phone) |
+| `carddav_list_contacts` | List contacts, optionally filtered by `query` (name, org, email, phone, address, note, title, url, birthday) |
 | `carddav_get_contact` | Get one contact by `href`, including the raw vCard |
 | `carddav_create_contact` | Create a contact (`PUT` with `If-None-Match: *`) |
 | `carddav_update_contact` | Patch fields of a contact (`PUT` with `If-Match`: the given `etag`, otherwise the etag freshly read just before the write when the server provides one), other vCard properties preserved |
@@ -86,13 +86,23 @@ type Contact = {
   emails: { value: string; type?: string }[];
   phones: { value: string; type?: string }[];
   org: string | null;
+  bday: string | null; // e.g. "1990-04-15"
+  addresses: {
+    type?: string; // e.g. "home", "work"
+    street?: string; city?: string; region?: string;
+    postalCode?: string; country?: string;
+    poBox?: string; extended?: string;
+  }[];
+  note: string | null;
+  title: string | null;
+  url: string | null;
   etag: string | null;
   href: string;
   vcard?: string; // only on carddav_get_contact
 };
 ```
 
-Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (addresses, notes, photos, and other vCard properties) are kept as they are.
+Create and update accept the same fields (except `uid`/`etag`/`href`); only the fields you pass change. Pass `null` or `""` for `org`/`bday`/`note`/`title`/`url`, or `[]` for `emails`/`phones`/`addresses`, to remove that property. Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (photos, `X-*`, and other vCard properties) are kept as they are.
 
 Search downloads the address book and filters it locally, so it may be slow on very large address books.
 
