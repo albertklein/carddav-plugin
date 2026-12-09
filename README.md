@@ -112,6 +112,7 @@ Search downloads the address book and filters it locally, so it may be slow on v
 ## Tested servers
 
 - **Radicale**: full create, read, update, and delete are covered by the local end-to-end suite (`test/e2e.mjs`).
+- **[Yohn.io](https://yohn.io/)** — Tested and confirmed to work with Yohn.io’s CardDAV endpoint.
 - Other CardDAV servers (Nextcloud, iCloud, Fastmail, Baikal, SOGo, and similar) follow the same protocol. The provider URLs above are general guidance only; this plugin has not been verified against those hosted services in this repository.
 
 ## Layout
