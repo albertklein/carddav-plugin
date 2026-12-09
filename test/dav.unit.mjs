@@ -107,21 +107,55 @@ await t("request: network failure maps to code 'network'", async () => {
 
 /* --- redirect policy ----------------------------------------------------- */
 
-await t("request: 301/302/307/308 with Location return a resolved redirect", async () => {
+await t("request: PROPFIND 301/302/307/308 with Location return a resolved redirect", async () => {
   for (const s of [301, 302, 307, 308]) {
     const c = davClient(() => fakeRes(s, { headers: { location: "/next" } }));
-    const r = await c.request("GET", new URL("https://dav.example.com/a"));
+    const r = await c.request("PROPFIND", new URL("https://dav.example.com/a"));
     assert.equal(r.status, s);
     assert.equal(r.redirect.href, "https://dav.example.com/next");
     assert.equal(r.text, "");
   }
 });
 
-await t("request: redirect status without Location is a plain response", async () => {
+await t("request: PROPFIND redirect without Location is a plain response", async () => {
   const c = davClient(() => fakeRes(301));
-  const r = await c.request("GET", new URL("https://dav.example.com/a"));
+  const r = await c.request("PROPFIND", new URL("https://dav.example.com/a"));
   assert.equal(r.status, 301);
   assert.equal(r.redirect, undefined);
+});
+
+await t("contact operations reject redirects without retrying", async () => {
+  const seen = [];
+  const c = davClient((u, { method, redirect }) => {
+    assert.equal(redirect, "manual");
+    seen.push([method, u.pathname]);
+    return fakeRes(302, { headers: { location: "/moved/" } });
+  });
+  const book = { href: "https://dav.example.com/book/" };
+  const href = "/book/contact.vcf";
+  const error = { status: 302, code: "http_302" };
+
+  await throwsDav(c.delete(href), error);
+  await throwsDav(c.get(href), error);
+  await throwsDav(c.create(book, "contact.vcf", "vcard"), error);
+  await throwsDav(c.update(href, "vcard"), error);
+  await throwsDav(c.queryAll(book), error);
+  await throwsDav(c.multiget(book, [href]), error);
+  assert.deepEqual(seen, [
+    ["DELETE", href],
+    ["GET", href],
+    ["PUT", href],
+    ["PUT", href],
+    ["REPORT", "/book/"],
+    ["REPORT", "/book/"],
+  ]);
+});
+
+await t("request: contact requests reject 3xx statuses even without Location", async () => {
+  for (const status of [301, 303, 304, 307, 308]) {
+    const c = davClient(() => fakeRes(status));
+    await throwsDav(c.get("/book/contact.vcf"), { status, code: `http_${status}` });
+  }
 });
 
 await t("propfind: follows same-origin redirects", async () => {

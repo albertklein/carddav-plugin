@@ -55,16 +55,17 @@ export class CardDavClient {
       traceHttp({ method, url: url.href, error: e.cause?.code ?? e.message, reqHeaders, reqBody: body });
       throw new CardDavError(`Network error talking to ${url.origin}: ${e.cause?.code ?? e.message}`, { code: "network" });
     }
-    if ([301, 302, 307, 308].includes(res.status)) {
+    const isPropfind = method === "PROPFIND";
+    if (isPropfind && [301, 302, 307, 308].includes(res.status)) {
       const loc = res.headers.get("location");
       traceHttp({ method, url: url.href, status: res.status, reqHeaders, reqBody: body, resHeaders: res.headers, location: loc, resBody: "" });
       if (loc) return { status: res.status, headers: res.headers, text: "", redirect: this.resolve(loc, url) };
     }
     const text = res.status === 204 ? "" : await res.text();
     traceHttp({ method, url: url.href, status: res.status, reqHeaders, reqBody: body, resHeaders: res.headers, resBody: text });
-    if (res.status >= 400 && res.status !== 207) {
+    if (res.status >= (isPropfind ? 400 : 300)) {
       // PROPFIND 404/405 is meaningful during discovery and is interpreted by propfind().
-      if (!(method === "PROPFIND" && [404, 405].includes(res.status))) throw statusError(res.status, method, url, precondition, res.headers.get("allow"));
+      if (!(isPropfind && [404, 405].includes(res.status))) throw statusError(res.status, method, url, precondition, res.headers.get("allow"));
     }
     return { status: res.status, headers: res.headers, text };
   }
