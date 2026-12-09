@@ -172,8 +172,14 @@ function checkArgs(tool, args) {
       if (!Array.isArray(v)) throw invalid(`"${k}" must be an array`);
       args[k] = v.map((e, i) => {
         if (typeof e === "string") return { value: e };
-        if (e && typeof e === "object" && typeof e.value === "string") return e.type ? { value: e.value, type: String(e.type) } : { value: e.value };
-        throw invalid(`"${k}[${i}]" must be a string or { value, type? }`);
+        if (!e || typeof e !== "object" || Array.isArray(e) || typeof e.value !== "string") {
+          throw invalid(`"${k}[${i}]" must be a string or { value, type? }`);
+        }
+        for (const key of Object.keys(e)) {
+          if (key !== "value" && key !== "type") throw invalid(`unknown field "${key}" in "${k}[${i}]"`);
+        }
+        if (e.type !== undefined && typeof e.type !== "string") throw invalid(`"${k}[${i}].type" must be a string`);
+        return e;
       });
     } else if (types.includes("integer")) {
       if (!Number.isInteger(v) || v < 1) throw invalid(`"${k}" must be a positive integer`);
