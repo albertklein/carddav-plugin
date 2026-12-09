@@ -86,7 +86,7 @@ type Contact = {
   emails: { value: string; type?: string }[];
   phones: { value: string; type?: string }[];
   org: string | null;
-  bday: string | null; // e.g. "1990-04-15"
+  bday: string | null; // e.g. "1990-04-15" or "--0415" (without a year)
   addresses: {
     type?: string; // e.g. "home", "work"
     street?: string; city?: string; region?: string;
@@ -106,6 +106,8 @@ type Contact = {
 ```
 
 Create and update accept the same fields (except `uid`/`etag`/`href`); only the fields you pass change. Pass `null` or `""` for `org`/`bday`/`note`/`title`/`url`, or `[]` for `emails`/`phones`/`addresses`/`nicknames`/`categories`/`impps`, to remove that property. Updates and deletes are protected by `etag`, so a stale copy is refused instead of overwriting a newer change. Fields the tools do not touch (photos, `X-*`, and other vCard properties) are kept as they are. Updating `fullName` also updates the `N` family and given components while leaving additional names, honorific prefixes and suffixes untouched.
+
+Enter birthdays as `YYYY-MM-DD` or, for birthdays without a year, as `--MMDD` or `--MM-DD`. The tools return birthdays without a year as `--MMDD`.
 
 Search downloads the address book and filters it locally, so it may be slow on very large address books.
 

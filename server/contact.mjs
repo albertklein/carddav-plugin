@@ -6,6 +6,12 @@
 import { randomUUID } from "node:crypto";
 import { parseVCard, serializeVCard, unescapeText, escapeText, getProp, getTypes, setProp } from "./vcard.mjs";
 
+const APPLE_OMIT_YEAR = "X-APPLE-OMIT-YEAR";
+const APPLE_PLACEHOLDER_YEAR = "1604";
+const FULL_BIRTHDAY = /^(\d{4})-(\d{2})-(\d{2})$/;
+const BASIC_BIRTHDAY = /^(\d{4})(\d{2})(\d{2})$/;
+const YEARLESS_BIRTHDAY = /^--(\d{2})-?(\d{2})$/;
+
 export function toContact({ href, etag, vcard, includeVcard = false }) {
   const card = parseVCard(vcard);
   const fn = getProp(card, "FN");
@@ -32,7 +38,7 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
       return t;
     }),
     org: org ? splitComponents(org.value).map((p) => unescapeText(p).trim()).filter(Boolean).join(", ") || null : null,
-    bday: single("BDAY", { text: false }),
+    bday: birthdayValue(getProp(card, "BDAY")),
     addresses: card.lines.filter((l) => l.name === "ADR").map(adrValue),
     note: single("NOTE"),
     title: single("TITLE"),
@@ -45,6 +51,28 @@ export function toContact({ href, etag, vcard, includeVcard = false }) {
   };
   if (includeVcard) contact.vcard = vcard;
   return contact;
+}
+
+export function isBirthday(value) {
+  const yearless = YEARLESS_BIRTHDAY.exec(value);
+  const full = yearless ? `${APPLE_PLACEHOLDER_YEAR}-${yearless[1]}-${yearless[2]}` : value;
+  if (!FULL_BIRTHDAY.test(full)) return false;
+  const date = new Date(`${full}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === full;
+}
+
+function birthdayValue(line) {
+  const value = line?.value.trim();
+  if (!value) return null;
+  const valueType = line.params.find(([name]) => name === "VALUE")?.[1][0];
+  if (valueType?.toLowerCase() === "text") return value;
+  const yearless = YEARLESS_BIRTHDAY.exec(value);
+  if (yearless) return `--${yearless[1]}${yearless[2]}`;
+  const full = FULL_BIRTHDAY.exec(value) ?? BASIC_BIRTHDAY.exec(value);
+  if (!full) return value;
+  const [, year, month, day] = full;
+  const omitYear = line.params.find(([name]) => name === APPLE_OMIT_YEAR)?.[1][0];
+  return omitYear === year ? `--${month}${day}` : `${year}-${month}-${day}`;
 }
 
 /** Split a structured value (N, ORG) on unescaped ';'. */
@@ -150,9 +178,9 @@ function applyFields(card, input, isNew) {
     if (input.org === null || input.org === "") card.lines = card.lines.filter((l) => l.name !== "ORG");
     else setProp(card, "ORG", escapeText(input.org));
   }
-  if (input.bday !== undefined) setSingle(card, "BDAY", input.bday, false);
-  if (input.note !== undefined) setSingle(card, "NOTE", input.note, true);
-  if (input.title !== undefined) setSingle(card, "TITLE", input.title, true);
+  if (input.bday !== undefined) setBirthday(card, input.bday);
+  if (input.note !== undefined) setSingle(card, "NOTE", input.note);
+  if (input.title !== undefined) setSingle(card, "TITLE", input.title);
   if (input.url !== undefined) {
     if (input.url === null || input.url === "") card.lines = card.lines.filter((l) => l.name !== "URL");
     else {
@@ -176,15 +204,42 @@ function setList(card, name, values) {
   if (items.length) card.lines.push({ group: null, name, params: [], value: items.join(",") });
 }
 
-// Set a single-occurrence property; null/"" removes it. text=true escapes TEXT values.
-function setSingle(card, name, input, text) {
+function setBirthday(card, input) {
   if (input === null || input === "") {
-    card.lines = card.lines.filter((l) => l.name !== name);
+    card.lines = card.lines.filter((l) => l.name !== "BDAY");
     return;
   }
-  const value = text ? escapeText(String(input)) : String(input).trim();
-  if (!value) card.lines = card.lines.filter((l) => l.name !== name);
-  else setProp(card, name, value); // keeps existing params (e.g. BDAY VALUE=date)
+  const isV4 = card.version === "4.0";
+  const dateType = isV4 ? "date-and-or-time" : "date";
+  const previous = getProp(card, "BDAY");
+  const params = (previous?.params ?? []).filter(([name, values]) => {
+    if (name === "VALUE") return values.length === 1 && values[0].toLowerCase() === dateType;
+    if (name === "CALSCALE") return isV4 && values.length === 1 && values[0].toLowerCase() === "gregorian";
+    return ![APPLE_OMIT_YEAR, "LANGUAGE", "ENCODING", "CHARSET"].includes(name);
+  });
+  const yearless = YEARLESS_BIRTHDAY.exec(input);
+  let value = input;
+  if (yearless) {
+    const [, month, day] = yearless;
+    if (isV4) {
+      value = `--${month}${day}`;
+    } else {
+      value = `${APPLE_PLACEHOLDER_YEAR}-${month}-${day}`;
+      params.push([APPLE_OMIT_YEAR, [APPLE_PLACEHOLDER_YEAR]]);
+    }
+  } else if (isV4) {
+    value = input.replace(/-/g, "");
+  }
+  setProp(card, "BDAY", value, params);
+}
+
+// Set a single-occurrence TEXT property; null/"" removes it.
+function setSingle(card, name, input) {
+  if (input === null || input === "") {
+    card.lines = card.lines.filter((l) => l.name !== name);
+  } else {
+    setProp(card, name, escapeText(input));
+  }
 }
 
 function replaceAdr(card, entries) {

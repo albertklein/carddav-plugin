@@ -1,7 +1,7 @@
 // MCP tool definitions and handlers. Argument validation happens here (the tool-call boundary).
 import { randomUUID } from "node:crypto";
 import { CardDavError } from "./dav.mjs";
-import { toContact, buildVCard, patchVCard, matches } from "./contact.mjs";
+import { toContact, buildVCard, patchVCard, matches, isBirthday } from "./contact.mjs";
 
 const str = (description) => ({ type: "string", description });
 const typedList = (what) => ({
@@ -31,7 +31,7 @@ const addressList = (verb) => ({
     additionalProperties: false,
   },
 });
-const bdayArg = str("Birthday (BDAY value, e.g. 1990-04-15).");
+const birthdayFormats = "Birthday in YYYY-MM-DD, --MM-DD, or --MMDD format.";
 const noteArg = str("Note (NOTE).");
 const titleArg = str("Job title (TITLE).");
 const urlArg = str("Homepage or profile URL (URL).");
@@ -88,7 +88,7 @@ export const TOOLS = [
       type: "object",
       properties: {
         addressBook: bookArg, fullName: str("Display name (FN)."), emails: typedList("email addresses"), phones: typedList("phone numbers"), org: str("Organization"),
-        bday: bdayArg, addresses: addressList("Full replacement"), note: noteArg, title: titleArg, url: urlArg,
+        bday: str(birthdayFormats), addresses: addressList("Full replacement"), note: noteArg, title: titleArg, url: urlArg,
         nicknames: nicknamesArg, categories: categoriesArg, impps: imppsArg,
       },
       required: ["fullName"],
@@ -108,7 +108,7 @@ export const TOOLS = [
         emails: typedList("email addresses"),
         phones: typedList("phone numbers"),
         org: { type: ["string", "null"], description: "New organization; null or \"\" removes it." },
-        bday: nullableStr("New birthday; null or \"\" removes it."),
+        bday: nullableStr(`${birthdayFormats} null or "" removes it.`),
         addresses: addressList("Full replacement"),
         note: nullableStr("New note; null or \"\" removes it."),
         title: nullableStr("New job title; null or \"\" removes it."),
@@ -179,6 +179,8 @@ function checkArgs(tool, args) {
       if (!Number.isInteger(v) || v < 1) throw invalid(`"${k}" must be a positive integer`);
     } else if (!(typeof v === "string" && types.includes("string")) && !(v === null && types.includes("null"))) {
       throw invalid(`"${k}" must be a ${types.join(" or ")}`);
+    } else if (k === "bday" && typeof v === "string" && v !== "" && !isBirthday(v)) {
+      throw invalid('"bday" must be a valid calendar date in YYYY-MM-DD, --MM-DD, or --MMDD format');
     }
   }
   return args;
