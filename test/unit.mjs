@@ -110,6 +110,52 @@ t("patchVCard changes only requested fields, keeps ADR/NOTE/X-*/PHOTO and email 
   assert.ok(out.endsWith("END:VCARD\r\n"));
 });
 
+t("patchVCard preserves TYPE metadata when retained entries keep their type", () => {
+  const kept = [
+    "item1.EMAIL;TYPE=WORK,INTERNET;TYPE=PREF:ann@example.com",
+    "item1.X-ABLABEL:Office",
+    "TEL;TYPE=WORK,VOICE,PREF:+1-555-0100",
+    "ADR;TYPE=HOME,PREF:;;Main Street;Town;;;",
+    "IMPP;TYPE=WORK,PREF:xmpp:ann@example.com",
+  ];
+  const vcard = ["BEGIN:VCARD", "VERSION:3.0", "FN:Ann", ...kept, "END:VCARD", ""].join("\r\n");
+  const { emails, phones, addresses, impps } = toContact({ href: "/ann.vcf", vcard });
+  const out = patchVCard(vcard, {
+    emails: [...emails, { value: "ann@home.example", type: "home" }],
+    phones,
+    addresses,
+    impps,
+  });
+  for (const line of [...kept, "EMAIL;TYPE=HOME:ann@home.example"]) {
+    assert.ok(out.includes(`${line}\r\n`), line);
+  }
+
+  const changed = patchVCard(vcard, { phones: [{ ...phones[0], type: "cell" }] });
+  assert.ok(changed.includes("TEL;TYPE=CELL:+1-555-0100\r\n"), changed);
+});
+
+t("patchVCard reserves the preferred address when inserting another address of the same type", () => {
+  const preferred = "item1.ADR;TYPE=HOME,PREF:;;Main Street;Town;;;";
+  const added = { type: "home", street: "Side Street", city: "Town" };
+  for (const existing of [preferred, preferred.replace("Main Street", " Main Street ")]) {
+    const vcard = ["BEGIN:VCARD", "VERSION:3.0", "FN:Ann", existing, "END:VCARD", ""].join("\r\n");
+    const { addresses } = toContact({ href: "/ann.vcf", vcard });
+    const out = patchVCard(vcard, { addresses: [added, ...addresses] });
+    const written = out.split("\r\n").filter((line) => line.includes("ADR;"));
+    assert.deepEqual(written, ["ADR;TYPE=HOME:;;Side Street;Town;;;", preferred]);
+  }
+});
+
+t("patchVCard gives each existing email with a repeated value only one match", () => {
+  const work = "item1.EMAIL;TYPE=WORK,PREF:ann@example.com";
+  const home = "item2.EMAIL;TYPE=HOME:ann@example.com";
+  const vcard = ["BEGIN:VCARD", "VERSION:3.0", "FN:Ann", work, home, "END:VCARD", ""].join("\r\n");
+  const { emails } = toContact({ href: "/ann.vcf", vcard });
+  const out = patchVCard(vcard, { emails: [emails[1], emails[0], emails[0]] });
+  const written = out.split("\r\n").filter((line) => line.includes("EMAIL;"));
+  assert.deepEqual(written, [home, work, "EMAIL;TYPE=WORK:ann@example.com"]);
+});
+
 t("patchVCard fullName update syncs N family/given, keeps additional/prefix/suffix", () => {
   const v = "BEGIN:VCARD\nVERSION:3.0\nUID:u4\nFN:John Smith\nN:Smith;John;Q;Dr;Jr\nEND:VCARD";
   const out = patchVCard(v, { fullName: "Jane Doe" });

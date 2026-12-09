@@ -190,15 +190,12 @@ function setSingle(card, name, input, text) {
 function replaceAdr(card, entries) {
   const old = card.lines.filter((l) => l.name === "ADR");
   const first = card.lines.findIndex((l) => l.name === "ADR");
-  const fresh = entries.filter(hasAdrContent).map((e, i) => {
-    // Reuse the params/group of the matching existing line (same value, else same
-    // TYPE, else same position) so PREF, X-ABLABEL groups, ... survive a round-trip.
-    const prev = old.find((l) => l.value === serializeAdr(e))
-      ?? old.find((l) => (getTypes(l)[0] ?? "") === String(e.type ?? "").toLowerCase())
-      ?? old[i];
-    let params = prev ? prev.params : [];
-    if (e.type) params = [...params.filter(([k]) => k !== "TYPE"), ["TYPE", [String(e.type).toUpperCase()]]];
-    return { group: prev?.group ?? null, name: "ADR", params, value: serializeAdr(e) };
+  const addresses = entries.filter(hasAdrContent).map((entry) => ({ type: entry.type, value: serializeAdr(entry) }));
+  const sameValue = (line, entry) => line.value === entry.value || serializeAdr(adrValue(line)) === entry.value;
+  const matched = matchPrevious(old, addresses, sameValue, (line, entry) => samePrimaryType(line, entry.type));
+  const fresh = addresses.map(({ type, value }, i) => {
+    const prev = matched[i] ?? old[i];
+    return { group: prev?.group ?? null, name: "ADR", params: replacementParams(prev, type), value };
   });
   card.lines = card.lines.filter((l) => l.name !== "ADR");
   card.lines.splice(first === -1 ? card.lines.length : first, 0, ...fresh);
@@ -207,15 +204,48 @@ function replaceAdr(card, entries) {
 function replaceMulti(card, name, entries, mapValue = (v) => v) {
   const old = card.lines.filter((l) => l.name === name);
   const first = card.lines.findIndex((l) => l.name === name);
-  const fresh = entries.map((e) => {
-    // Reuse the params of the existing line with the same value (keeps PREF, X-ABLABEL groups, ...).
-    const prev = old.find((l) => unescapeText(l.value).replace(/^tel:/i, "").trim() === e.value.trim());
-    let params = prev ? prev.params : [];
-    if (e.type) params = [...params.filter(([k]) => k !== "TYPE"), ["TYPE", [e.type.toUpperCase()]]];
-    return { group: prev?.group ?? null, name, params, value: prev ? prev.value : escapeText(mapValue(e.value)) };
+  const sameValue = (line, entry) => unescapeText(line.value).replace(/^tel:/i, "").trim() === entry.value.trim();
+  const matched = matchPrevious(old, entries, sameValue);
+  const fresh = entries.map((e, i) => {
+    const prev = matched[i];
+    return {
+      group: prev?.group ?? null,
+      name,
+      params: replacementParams(prev, e.type),
+      value: prev ? prev.value : escapeText(mapValue(e.value)),
+    };
   });
   card.lines = card.lines.filter((l) => l.name !== name);
   card.lines.splice(first === -1 ? card.lines.length : first, 0, ...fresh);
+}
+
+function samePrimaryType(line, type) {
+  return (getTypes(line)[0] ?? "") === String(type ?? "").toLowerCase();
+}
+
+// Match every retained value before trying fallbacks so insertions cannot take its metadata.
+function matchPrevious(previous, entries, sameValue, fallback) {
+  const matches = new Array(entries.length);
+  const matchers = [(line, entry) => sameValue(line, entry) && samePrimaryType(line, entry.type), sameValue];
+  if (fallback) matchers.push(fallback);
+  for (const match of matchers) {
+    entries.forEach((entry, index) => {
+      if (matches[index]) return;
+      const previousIndex = previous.findIndex((line) => line && match(line, entry));
+      if (previousIndex === -1) return;
+      matches[index] = previous[previousIndex];
+      previous[previousIndex] = undefined;
+    });
+  }
+  return matches;
+}
+
+function replacementParams(previous, type) {
+  const params = previous?.params ?? [];
+  if (!type) return params;
+  // The Contact exposes only one type; keep the other values when that type is unchanged.
+  if (previous && samePrimaryType(previous, type)) return params;
+  return [...params.filter(([key]) => key !== "TYPE"), ["TYPE", [String(type).toUpperCase()]]];
 }
 
 const digits = (s) => String(s).replace(/\D+/g, "");
