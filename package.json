@@ -10,7 +10,7 @@
   },
   "scripts": {
     "start": "node server/index.mjs",
-    "test": "node test/unit.mjs && node test/dav.unit.mjs",
+    "test": "node test/unit.mjs && node test/dav.unit.mjs && node --test test/tools.unit.mjs",
     "test:e2e": "node test/e2e.mjs"
   }
 }
