@@ -241,6 +241,24 @@ await t("parseMultistatus: prefix-insensitive, decodes entities, empty input", a
   assert.deepEqual(parseMultistatus(""), []);
 });
 
+await t("parseMultistatus: preserves vCard notes in CDATA and escaped XML", async () => {
+  const header = "BEGIN:VCARD\nVERSION:3.0\nFN:Sample Contact\nN:Contact;Sample;;;\n";
+  const note = "NOTE:Keep &amp; and &lt; literal and preserve < and &\n";
+  const footer = "END:VCARD\n";
+  const vcard = header + note + footer;
+  const escapedNote = "NOTE:Keep &amp;amp; and &amp;lt; literal and preserve &lt; and &amp;\n";
+  const mixedNote = "NOTE:Keep &#38;amp; and &#x26;lt; <![CDATA[literal and ]]><![CDATA[preserve <]]> and &amp;\n";
+  const xml = msEnvelope(
+    resp("/cdata.vcf", `<c:address-data><![CDATA[${vcard}]]></c:address-data>`) +
+    resp("/escaped.vcf", `<c:address-data>${header}${escapedNote}${footer}</c:address-data>`) +
+    resp("/mixed.vcf", `<c:address-data>${header}${mixedNote}${footer}</c:address-data>`),
+  );
+  const [cdata, escaped, mixed] = parseMultistatus(xml);
+  assert.equal(escaped.addressData, vcard);
+  assert.equal(cdata.addressData, vcard);
+  assert.equal(mixed.addressData, vcard);
+});
+
 /* --- discovery ----------------------------------------------------------- */
 
 await t("discover: URL pointing at an address book returns it directly", async () => {

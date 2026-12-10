@@ -267,14 +267,14 @@ export function parseMultistatus(xml) {
     const principalBlock = tagInner(okProps, "current-user-principal");
     const homeBlock = tagInner(okProps, "addressbook-home-set");
     responses.push({
-      href: decodeEntities(href ?? "").trim(),
-      etag: unquoteEtag(tagText(okProps, "getetag")),
-      displayname: decodeEntities(tagText(okProps, "displayname") ?? "") || null,
+      href: href?.trim() ?? "",
+      etag: tagText(okProps, "getetag")?.trim() || null,
+      displayname: tagText(okProps, "displayname") || null,
       isAddressBook: /<(?:[\w.-]+:)?addressbook\b/i.test(resourcetype),
-      principal: principalBlock ? decodeEntities(tagText(principalBlock, "href") ?? "").trim() || null : null,
-      addressbookHome: homeBlock ? decodeEntities(tagText(homeBlock, "href") ?? "").trim() || null : null,
-      addressbookHomes: homeBlock ? [...homeBlock.matchAll(/<(?:[\w.-]+:)?href\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?href>/gi)].map((h) => decodeEntities(h[1]).trim()) : [],
-      addressData: tagText(okProps, "address-data") !== null ? decodeEntities(tagText(okProps, "address-data")) : null,
+      principal: principalBlock ? tagText(principalBlock, "href")?.trim() || null : null,
+      addressbookHome: homeBlock ? tagText(homeBlock, "href")?.trim() || null : null,
+      addressbookHomes: homeBlock ? [...homeBlock.matchAll(/<(?:[\w.-]+:)?href\b[^>]*>([\s\S]*?)<\/(?:[\w.-]+:)?href>/gi)].map((h) => decodeText(h[1]).trim()) : [],
+      addressData: tagText(okProps, "address-data"),
     });
   }
   return responses;
@@ -286,14 +286,23 @@ function tagInner(xml, name) {
 }
 function tagText(xml, name) {
   const inner = tagInner(xml, name);
-  if (inner === null) return null;
-  const cdata = /^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/.exec(inner);
-  return cdata ? cdata[1] : inner;
+  return inner === null ? null : decodeText(inner);
 }
-function decodeEntities(s) {
-  return s.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(+d)).replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16))).replace(/&amp;/g, "&");
+function decodeText(inner) {
+  let text = "";
+  let offset = 0;
+  for (const section of inner.matchAll(/<!\[CDATA\[([\s\S]*?)\]\]>/g)) {
+    text += decodeEntities(inner.slice(offset, section.index)) + section[1];
+    offset = section.index + section[0].length;
+  }
+  return text + decodeEntities(inner.slice(offset));
 }
-function unquoteEtag(e) {
-  if (e == null) return null;
-  return decodeEntities(e).trim() || null;
+
+const XML_ENTITIES = { lt: "<", gt: ">", quot: '"', apos: "'", amp: "&" };
+
+function decodeEntities(text) {
+  return text.replace(/&(?:(lt|gt|quot|apos|amp)|#(\d+)|#[xX]([0-9a-fA-F]+));/g, (_, name, decimal, hex) => {
+    if (name) return XML_ENTITIES[name];
+    return String.fromCodePoint(decimal === undefined ? parseInt(hex, 16) : Number(decimal));
+  });
 }
