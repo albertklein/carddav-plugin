@@ -95,9 +95,8 @@ export function getTypes(line) {
     .filter((t) => !["internet", "pref", "voice"].includes(t));
 }
 
-export function setProp(card, name, value, params = []) {
+export function setProp(card, name, value, params) {
   const idx = card.lines.findIndex((l) => l.name === name);
-  const line = { group: null, name, params, value };
-  if (idx === -1) card.lines.push(line);
-  else card.lines[idx] = { ...card.lines[idx], value, params: params.length ? params : card.lines[idx].params };
+  if (idx === -1) card.lines.push({ group: null, name, params: params ?? [], value });
+  else card.lines[idx] = { ...card.lines[idx], value, params: params ?? card.lines[idx].params };
 }

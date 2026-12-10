@@ -51,6 +51,67 @@ t("parses structured ADR, BDAY, NOTE, TITLE and URL", () => {
   assert.equal(c.url, "https://example.com/~ann");
 });
 
+t("reads birthdays from Apple and vCard 4.0 without a year", () => {
+  for (const [line, expected] of [
+    ["BDAY;X-APPLE-OMIT-YEAR=1604:1604-04-15", "--0415"],
+    ['BDAY;x-apple-omit-year="1604":16040229', "--0229"],
+    ["BDAY;X-APPLE-OMIT-YEAR=1604:1980-04-15", "1980-04-15"],
+    ["BDAY:--0415", "--0415"],
+    ["BDAY:--04-15", "--0415"],
+    ["BDAY:19800415", "1980-04-15"],
+    ["BDAY;VALUE=text:19800415", "19800415"],
+    ["BDAY:19800415T093000Z", "19800415T093000Z"],
+  ]) {
+    const vcard = `BEGIN:VCARD\r\nVERSION:4.0\r\nFN:Ann\r\n${line}\r\nEND:VCARD\r\n`;
+    assert.equal(toContact({ vcard }).bday, expected, line);
+  }
+});
+
+t("creates yearless birthdays in Apple's vCard 3.0 form", () => {
+  for (const bday of ["--02-29", "--0229"]) {
+    const { text } = buildVCard({ fullName: "Ann", bday }, "u");
+    assert.match(text, /^VERSION:3\.0\r$/m);
+    assert.match(text, /^BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29\r$/m);
+    assert.equal(toContact({ vcard: text }).bday, "--0229");
+  }
+});
+
+t("updates birthdays in place using vCard 3.0 or 4.0 date syntax", () => {
+  for (const [version, yearlessLine, fullLine] of [
+    ["3.0", "item1.BDAY;X-APPLE-OMIT-YEAR=1604:1604-02-29", "item1.BDAY:2000-02-29"],
+    ["4.0", "item1.BDAY:--0229", "item1.BDAY:20000229"],
+  ]) {
+    const vcard = `BEGIN:VCARD\r\nVERSION:${version}\r\nFN:Ann\r\nitem1.BDAY;X-APPLE-OMIT-YEAR=1604;VALUE=text:1604-04-15\r\nEND:VCARD\r\n`;
+    const unrelated = patchVCard(vcard, { title: "Engineer" });
+    assert.ok(unrelated.includes("item1.BDAY;X-APPLE-OMIT-YEAR=1604;VALUE=text:1604-04-15\r\n"));
+    const yearless = patchVCard(vcard, { bday: "--02-29" });
+    assert.ok(yearless.includes(`\r\n${yearlessLine}\r\n`), yearless);
+    assert.equal(toContact({ vcard: yearless }).bday, "--0229");
+    const withYear = patchVCard(yearless, { bday: "2000-02-29" });
+    assert.ok(withYear.includes(`\r\n${fullLine}\r\n`), withYear);
+    assert.equal(toContact({ vcard: withYear }).bday, "2000-02-29");
+    for (const bday of [null, ""]) {
+      const removed = patchVCard(yearless, { bday });
+      assert.doesNotMatch(removed, /\bBDAY[;:]/);
+      assert.equal(toContact({ vcard: removed }).bday, null);
+    }
+  }
+});
+
+t("retains birthday metadata compatible with the new date", () => {
+  for (const [version, before, expected] of [
+    ["3.0", "VALUE=date;X-CUSTOM=keep", "VALUE=date;X-CUSTOM=keep:2000-02-29"],
+    ["4.0", "VALUE=date-and-or-time;CALSCALE=gregorian;X-CUSTOM=keep", "VALUE=date-and-or-time;CALSCALE=gregorian;X-CUSTOM=keep:20000229"],
+    ["4.0", "VALUE=text;LANGUAGE=fr;CALSCALE=julian;X-CUSTOM=keep", "X-CUSTOM=keep:20000229"],
+  ]) {
+    const vcard = `BEGIN:VCARD\r\nVERSION:${version}\r\nFN:Ann\r\nBDAY;${before}:1980-04-15\r\nEND:VCARD\r\n`;
+    const updated = patchVCard(vcard, { bday: "2000-02-29" });
+    const line = parseVCard(updated).lines.find(({ name }) => name === "BDAY");
+    const actualParams = line.params.map(([key, values]) => `${key}=${values.join(",")}`);
+    assert.equal(`${actualParams.join(";")}:${line.value}`, expected);
+  }
+});
+
 t("buildVCard writes new fields and round-trips incl poBox/extended", () => {
   const input = {
     fullName: "Bob", bday: "1985-12-01",
@@ -279,7 +340,7 @@ console.log(`\n${n}/${n} passed`);
 // fresh etag; when neither caller nor server supplies an etag the update
 // goes without If-Match.
 // ---------------------------------------------------------------------------
-import { createHandlers, TOOLS } from "../server/tools.mjs";
+import { callTool, createHandlers, TOOLS } from "../server/tools.mjs";
 
 const VCARD = "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:u5\r\nFN:Ann\r\nEND:VCARD\r\n";
 const fakeClient = (seen) => ({
@@ -450,3 +511,24 @@ t("issue #18: search matches nicknames and categories", () => {
 });
 
 console.log(`\n${n - n18}/${n - n18} issue-#18 tests passed`);
+
+for (const [tool, required] of [
+  ["carddav_create_contact", { fullName: "Ann" }],
+  ["carddav_update_contact", { href: "/book/c.vcf" }],
+]) {
+  const handlers = { [tool]: ({ bday }) => bday };
+  for (const bday of ["15/04", "20000229", "1900-02-29", "2024-02-30", "--04-31", "--0030", "--0100", "--1301", "2024-02-29\n"]) {
+    await assert.rejects(callTool(handlers, tool, { ...required, bday }), {
+      code: "invalid_arguments",
+      message: /"bday".*YYYY-MM-DD, --MM-DD, or --MMDD/,
+    });
+  }
+  for (const bday of ["2000-02-29", "--02-29", "--0229", ""]) {
+    assert.equal(await callTool(handlers, tool, { ...required, bday }), bday);
+  }
+}
+assert.equal(await callTool({ carddav_update_contact: ({ bday }) => bday }, "carddav_update_contact", {
+  href: "/book/c.vcf",
+  bday: null,
+}), null);
+console.log("PASS  validates calendar birthdays for create and update");
